@@ -123,7 +123,7 @@
   </div>
   <div id="hudTopRight">
     <canvas id="minimap" width="296" height="296"></canvas>
-    <div class="chip" id="verChip">Drivin' hoppin' prak ・ バージョン 5</div>
+    <div class="chip" id="verChip">Drivin' hoppin' prak ・ バージョン 6</div>
   </div>
   <button id="menuBtn">☰ メニュー</button>
   <div class="chip" id="banner"></div>
@@ -147,7 +147,7 @@
 <div class="screen on" id="titleScreen">
   <div class="card" id="titleCard">
     <div id="gameTitle">Drivin' hoppin' prak</div>
-    <div class="subtitle">島の街を生きるドライブ生活 ― 家・仕事・買い物・相棒とのドライブ<br>バージョン 5</div>
+    <div class="subtitle">島の街を生きるドライブ生活 ― 家・仕事・買い物・相棒とのドライブ<br>バージョン 6</div>
     <div class="row" style="justify-content:center; margin-bottom:10px;">
       <input id="nameInput" placeholder="ドライバー名" maxlength="10" style="width:170px; text-align:center;" />
     </div>
@@ -210,12 +210,13 @@
 <script>
 "use strict";
 /* =====================================================================
-   Drivin' hoppin' prak  バージョン 5
+   Drivin' hoppin' prak  バージョン 6
    島1枚: 大都市(高速+ジャンクション) / 田舎(田畑・川・橋) / 港町
    v4: 本格地形（丘・谷・高台住宅地・橋・切通し）/ 縁石・側溝・擁壁で境目を明示
        西裏町（老朽化した路地地区）/ 喫煙所と路上喫煙・パトカー検問の生活場面
+   v6: 近景の質上げ（路面テクスチャ高精細化・樹種別シルエットの木・家まわり質感）
    ===================================================================== */
-const VERSION = "5";
+const VERSION = "6";
 const SAVE_KEY = "dhp_save_v1", SAVE_BAK = "dhp_save_v1_backup";
 const $ = id => document.getElementById(id);
 const clamp=(v,a,b)=>v<a?a:(v>b?b:v);
@@ -649,57 +650,112 @@ function groundTexture(){
   const t=new THREE.CanvasTexture(c); t.anisotropy=16; return t;
 }
 
-/* ---- 道路テクスチャ ---- */
+/* ---- 道路テクスチャ（v6: 1024px化して近景の粒・かすれ・補修を描き込む） ---- */
 function asphaltTexture(kind){
-  return cnv(512,512,(x2,w,h)=>{
+  const t=cnv(1024,1024,(x2,w,h)=>{
     x2.fillStyle= kind==="hwy" ? "#22252a" : "#2b2f33"; x2.fillRect(0,0,w,h);
-    speckle(x2,w,h,6800,["#1e2124","#3a3f44","#454a4f","#17191b"],.08,.22,1,3);
-    // 舗装ブロックごとの大きな色ムラ（打ち継ぎの違い）
-    for(let i=0;i<5;i++){ x2.fillStyle=`rgba(${randi(16,52)},${randi(18,54)},${randi(20,58)},.17)`;
-      x2.fillRect(rand(0,w-90),rand(0,h-70),rand(50,110),rand(36,80)); }
-    // タール継ぎ目（横に走る黒い線）
-    x2.strokeStyle="rgba(9,9,11,.5)"; x2.lineWidth=3;
-    [0.27,0.72].forEach(v=>{ const yy=h*v+rand(-4,4);
-      x2.beginPath(); x2.moveTo(0,yy); x2.lineTo(w,yy+rand(-3,3)); x2.stroke(); });
-    // 走行帯のタイヤ摩耗（左右の暗い帯）
-    const grad=(x0,x1)=>{ const g=x2.createLinearGradient(x0,0,x1,0);
-      g.addColorStop(0,"rgba(16,17,19,0)"); g.addColorStop(.5,"rgba(16,17,19,.36)"); g.addColorStop(1,"rgba(16,17,19,0)");
+    // 骨材の粒（近づくと見える石のつぶつぶ: 暗粒＋明粒）
+    speckle(x2,w,h,30000,["#1e2124","#3a3f44","#454a4f","#17191b"],.07,.2,1,2.6);
+    speckle(x2,w,h,9000,["#5a6167","#6a7178","#7d838a"],.05,.14,1,2);
+    // 舗装ブロックごとの大きな色ムラ（打ち継ぎ・経年の違い）
+    for(let i=0;i<9;i++){ x2.fillStyle=`rgba(${randi(14,54)},${randi(16,56)},${randi(18,60)},.16)`;
+      x2.fillRect(rand(0,w-200),rand(0,h-150),rand(110,230),rand(80,170)); }
+    // 薄く色あせた古い舗装の帯
+    for(let i=0;i<3;i++){ x2.fillStyle="rgba(140,145,148,.05)";
+      x2.fillRect(0,rand(0,h-120),w,rand(50,120)); }
+    // タール継ぎ目（横に走る黒い線: 少し波打たせる）
+    x2.strokeStyle="rgba(9,9,11,.55)"; x2.lineWidth=5;
+    [0.27,0.72].forEach(v=>{ const yy=h*v+rand(-8,8);
+      x2.beginPath(); x2.moveTo(0,yy);
+      for(let x=0;x<=w;x+=128) x2.lineTo(x,yy+rand(-3,3)); x2.stroke(); });
+    // 走行帯のタイヤ摩耗（左右の暗い帯）＋レーン中央の磨かれた薄明帯
+    const grad=(x0,x1,a)=>{ const g=x2.createLinearGradient(x0,0,x1,0);
+      g.addColorStop(0,"rgba(16,17,19,0)"); g.addColorStop(.5,`rgba(16,17,19,${a})`); g.addColorStop(1,"rgba(16,17,19,0)");
       x2.fillStyle=g; x2.fillRect(x0,0,x1-x0,h); };
-    grad(w*0.13,w*0.40); grad(w*0.60,w*0.87);
-    // ひび割れ
-    x2.strokeStyle="rgba(14,15,17,.55)"; x2.lineWidth=1.4;
-    for(let i=0;i<9;i++){ x2.beginPath(); let X=rand(0,w),Y=rand(0,h); x2.moveTo(X,Y);
-      for(let s=0;s<4;s++){ X+=rand(-26,26); Y+=rand(8,30); x2.lineTo(X,Y); } x2.stroke(); }
-    // 補修パッチ（縁取りのある長方形）
-    for(let i=0;i<3;i++){ const ax=rand(0,w-80),ay=rand(0,h-56),aw=rand(40,80),ah=rand(26,56);
-      x2.fillStyle="rgba(15,16,18,.4)"; x2.fillRect(ax,ay,aw,ah);
-      x2.strokeStyle="rgba(7,7,9,.65)"; x2.lineWidth=2; x2.strokeRect(ax,ay,aw,ah); }
-    // 油染み
-    for(let i=0;i<4;i++){ const gx=rand(0,w),gy=rand(0,h),gr=rand(8,22);
+    grad(w*0.10,w*0.42,.38); grad(w*0.58,w*0.90,.38);
+    const polish=(x0,x1)=>{ const g=x2.createLinearGradient(x0,0,x1,0);
+      g.addColorStop(0,"rgba(150,155,158,0)"); g.addColorStop(.5,"rgba(150,155,158,.07)"); g.addColorStop(1,"rgba(150,155,158,0)");
+      x2.fillStyle=g; x2.fillRect(x0,0,x1-x0,h); };
+    polish(w*0.20,w*0.33); polish(w*0.67,w*0.80);
+    // タイヤ跡（弧を描く黒い擦れ跡）
+    x2.strokeStyle="rgba(12,12,14,.28)"; x2.lineCap="round";
+    for(let i=0;i<5;i++){ x2.lineWidth=rand(7,13);
+      const sx=rand(0,w),sy=rand(0,h);
+      x2.beginPath(); x2.moveTo(sx,sy);
+      x2.quadraticCurveTo(sx+rand(-90,90),sy+rand(60,150),sx+rand(-160,160),sy+rand(150,300)); x2.stroke(); }
+    // ひび割れ（細いもの＋太いもの）
+    for(let i=0;i<16;i++){ x2.strokeStyle=`rgba(14,15,17,${rand(.35,.6)})`; x2.lineWidth=rand(1.2,2.6);
+      x2.beginPath(); let X=rand(0,w),Y=rand(0,h); x2.moveTo(X,Y);
+      for(let s=0;s<5;s++){ X+=rand(-52,52); Y+=rand(16,60); x2.lineTo(X,Y); } x2.stroke(); }
+    // タールで埋めたひび（太くうねる黒線）
+    for(let i=0;i<3;i++){ x2.strokeStyle="rgba(8,8,10,.75)"; x2.lineWidth=rand(6,9);
+      x2.beginPath(); let X=rand(0,w),Y=rand(0,h); x2.moveTo(X,Y);
+      for(let s=0;s<4;s++){ const nx=X+rand(-70,70),ny=Y+rand(40,90);
+        x2.quadraticCurveTo(X+rand(-24,24),Y+rand(16,40),nx,ny); X=nx; Y=ny; } x2.stroke(); }
+    // 補修パッチ（タールで縁取りした長方形: 新旧2種）
+    for(let i=0;i<5;i++){ const ax=rand(0,w-170),ay=rand(0,h-120),aw=rand(80,170),ah=rand(56,120);
+      x2.fillStyle="rgba(6,6,8,.8)"; x2.fillRect(ax-5,ay-5,aw+10,ah+10);
+      x2.fillStyle=`rgba(${randi(18,30)},${randi(20,32)},${randi(22,36)},.92)`; x2.fillRect(ax,ay,aw,ah);
+      x2.save(); x2.translate(ax,ay); speckle(x2,aw,ah,Math.floor(aw*ah/90),["#101214","#3d434a","#596066"],.1,.24,1,2.4); x2.restore(); }
+    // 油染み・水たまり跡
+    for(let i=0;i<7;i++){ const gx=rand(0,w),gy=rand(0,h),gr=rand(16,46);
       const g2=x2.createRadialGradient(gx,gy,1,gx,gy,gr);
-      g2.addColorStop(0,"rgba(7,7,9,.34)"); g2.addColorStop(1,"rgba(7,7,9,0)");
+      g2.addColorStop(0,"rgba(7,7,9,.36)"); g2.addColorStop(.7,"rgba(7,7,9,.16)"); g2.addColorStop(1,"rgba(7,7,9,0)");
       x2.fillStyle=g2; x2.beginPath(); x2.arc(gx,gy,gr,0,TAU); x2.fill(); }
-    // マンホール（2つ）
-    x2.strokeStyle="rgba(205,210,215,.42)"; x2.lineWidth=2;
-    [[0.5,0.3],[0.24,0.78]].forEach(mp=>{
-      x2.beginPath(); x2.arc(w*mp[0],h*mp[1],9,0,TAU); x2.stroke();
-      x2.beginPath(); x2.arc(w*mp[0],h*mp[1],5.5,0,TAU); x2.stroke(); });
-    x2.fillStyle="rgba(240,240,235,.92)";
-    x2.fillRect(6,0,5,h); x2.fillRect(w-11,0,5,h); // 両端の実線
-    if(kind==="hwy"){ x2.fillStyle="rgba(245,200,80,.9)"; x2.fillRect(w/2-3,0,6,h); }
-    else { x2.fillStyle="rgba(240,240,235,.85)"; for(let y=0;y<h;y+=64) x2.fillRect(w/2-3,y,6,34); }
-    // 白線のかすれ（中央線と端線の上に暗い斑点を戻す）
-    speckle(x2,w,h,260,["#26292d","#2e3236"],.25,.6,1,3);
+    // マンホール（外周リング＋格子模様）と角型の点検蓋
+    const manhole=(mx,my,r)=>{ x2.fillStyle="rgba(52,56,60,.9)"; x2.beginPath(); x2.arc(mx,my,r,0,TAU); x2.fill();
+      x2.strokeStyle="rgba(190,196,202,.5)"; x2.lineWidth=3; x2.beginPath(); x2.arc(mx,my,r-2,0,TAU); x2.stroke();
+      x2.strokeStyle="rgba(20,22,24,.6)"; x2.lineWidth=2;
+      for(let k=-2;k<=2;k++){ x2.beginPath(); x2.moveTo(mx-r*.75,my+k*r*.32); x2.lineTo(mx+r*.75,my+k*r*.32); x2.stroke(); }
+      x2.fillStyle="rgba(8,8,10,.5)"; x2.beginPath(); x2.arc(mx,my,r*.16,0,TAU); x2.fill(); };
+    manhole(w*0.30,h*0.30,21); manhole(w*0.72,h*0.80,18);
+    x2.fillStyle="rgba(58,62,66,.85)"; x2.fillRect(w*0.60,h*0.14,54,38);
+    x2.strokeStyle="rgba(185,190,196,.4)"; x2.lineWidth=2.5; x2.strokeRect(w*0.60,h*0.14,54,38);
+    // 路肩寄りの小石・落ち葉・ゴミ（端部に散らす）
+    for(let i=0;i<260;i++){ const ex=Math.random()<.5?rand(0,w*.06):rand(w*.94,w);
+      x2.fillStyle=pick(["rgba(120,105,70,.5)","rgba(90,95,80,.5)","rgba(160,160,155,.45)","rgba(70,70,72,.5)"]);
+      x2.fillRect(ex,rand(0,h),rand(1.5,4),rand(1.5,4)); }
+    /* ---- 白線類（描いてから摩耗させる） ---- */
+    x2.fillStyle="rgba(238,238,232,.94)";
+    x2.fillRect(10,0,9,h); x2.fillRect(w-19,0,9,h); // 両端の実線
+    if(kind==="hwy"){ x2.fillStyle="rgba(245,200,80,.92)"; x2.fillRect(w/2-6,0,12,h); }
+    else { x2.fillStyle="rgba(238,238,232,.88)"; for(let y=0;y<h;y+=128) x2.fillRect(w/2-6,y,12,68); }
+    // 白線の摩耗: 線の上にアスファルト色の斑点を戻し、タイヤの擦れで削る
+    const wear=(x0,x1,n,aMax)=>{ for(let i=0;i<n;i++){ x2.fillStyle=pick(["#26292d","#2e3236","#22252a","#3a3f44"]);
+      x2.globalAlpha=rand(.2,aMax); const s=rand(2,7);
+      x2.fillRect(rand(x0,x1),rand(0,h),s,s*rand(.6,2.2)); } x2.globalAlpha=1; };
+    wear(8,22,340,.75); wear(w-22,w-8,340,.75); wear(w/2-9,w/2+9,420,.8);
+    // 白線を横切るタイヤの黒い擦れ
+    x2.strokeStyle="rgba(15,15,17,.35)"; x2.lineWidth=10;
+    for(let i=0;i<4;i++){ const sy=rand(0,h); x2.beginPath(); x2.moveTo(rand(0,30),sy); x2.lineTo(rand(60,150),sy+rand(-16,16)); x2.stroke(); }
+    // 全体の最終グレイン（線の上にも薄く）
+    speckle(x2,w,h,1500,["#26292d","#2e3236"],.1,.3,1,3);
   });
+  t.anisotropy=8; return t;
 }
-function sidewalkTexture(){ return cnv(128,128,(x2,w,h)=>{ x2.fillStyle="#b2b5b8"; x2.fillRect(0,0,w,h);
-  speckle(x2,w,h,1000,["#9a9ea1","#c6c9cb","#8b8f92"],.1,.24,1,3);
-  x2.strokeStyle="rgba(78,80,83,.7)"; x2.lineWidth=2;
+function sidewalkTexture(){ const t=cnv(256,256,(x2,w,h)=>{ x2.fillStyle="#aeb1b4"; x2.fillRect(0,0,w,h);
+  speckle(x2,w,h,5200,["#9a9ea1","#c6c9cb","#8b8f92","#7e8285"],.08,.22,1,3);
+  // コンクリの色ムラと雨染み
+  for(let i=0;i<6;i++){ x2.fillStyle=`rgba(${randi(90,120)},${randi(92,122)},${randi(90,118)},.16)`;
+    x2.fillRect(rand(0,w-70),rand(0,h-60),rand(40,80),rand(30,70)); }
+  for(let i=0;i<5;i++){ const gx=rand(0,w),gy=rand(0,h),gr=rand(12,30);
+    const g2=x2.createRadialGradient(gx,gy,1,gx,gy,gr);
+    g2.addColorStop(0,"rgba(52,54,50,.28)"); g2.addColorStop(1,"rgba(52,54,50,0)");
+    x2.fillStyle=g2; x2.beginPath(); x2.arc(gx,gy,gr,0,TAU); x2.fill(); }
+  // 舗装ブロックの目地
+  x2.strokeStyle="rgba(70,72,75,.75)"; x2.lineWidth=3;
   x2.strokeRect(1,1,w-2,h-2); x2.beginPath(); x2.moveTo(w/2,0); x2.lineTo(w/2,h); x2.stroke();
-  // 点字ブロック帯
-  x2.fillStyle="rgba(233,192,58,.9)";
-  for(let y=6;y<h;y+=16) for(let xx=0;xx<2;xx++) x2.fillRect(w-23+xx*9,y,5,5);
- }); }
+  x2.beginPath(); x2.moveTo(0,h/2); x2.lineTo(w,h/2); x2.stroke();
+  // 細かいひび
+  x2.strokeStyle="rgba(60,62,64,.5)"; x2.lineWidth=1.2;
+  for(let i=0;i<6;i++){ x2.beginPath(); let X=rand(0,w),Y=rand(0,h); x2.moveTo(X,Y);
+    for(let s=0;s<3;s++){ X+=rand(-24,24); Y+=rand(8,26); x2.lineTo(X,Y); } x2.stroke(); }
+  // 点字ブロック帯（ドットを丸く・縁取りつき）
+  x2.fillStyle="rgba(226,183,50,.95)"; x2.fillRect(w-46,0,34,h);
+  x2.fillStyle="rgba(120,92,20,.55)"; x2.fillRect(w-46,0,2,h); x2.fillRect(w-14,0,2,h);
+  x2.fillStyle="rgba(250,214,92,.95)";
+  for(let y=10;y<h;y+=24) for(let xx=0;xx<2;xx++){ x2.beginPath(); x2.arc(w-37+xx*14,y,4.4,0,TAU); x2.fill(); }
+ }); t.anisotropy=8; return t; }
 function facadeTexture(base,win,litRatio,rows,cols){
   rows=rows||14; cols=cols||6;
   const map=cnv(320,640,(x2,w,h)=>{ x2.fillStyle=base; x2.fillRect(0,0,w,h);
@@ -769,11 +825,69 @@ function shopWallTexture(base){
     x2.strokeStyle="rgba(20,20,20,.6)"; x2.lineWidth=3; x2.strokeRect(14,150,w-28,92); });
 }
 
-function houseTexture(wall,roof){ return cnv(256,256,(x2,w,h)=>{ x2.fillStyle=wall; x2.fillRect(0,0,w,h);
-  speckle(x2,w,h,300,["rgba(0,0,0,.08)","rgba(255,255,255,.09)"],.1,.2,2,4);
-  x2.fillStyle="#3a3f45"; x2.fillRect(30,90,44,80); x2.fillRect(150,60,60,54);
-  x2.fillStyle="#cfe6f2"; x2.fillRect(34,94,36,34); x2.fillRect(154,64,52,46);
-  x2.fillStyle=roof; x2.fillRect(0,0,w,26); }); }
+function houseTexture(wall,roof){ const t=cnv(512,512,(x2,w,h)=>{ x2.fillStyle=wall; x2.fillRect(0,0,w,h);
+  speckle(x2,w,h,1400,["rgba(0,0,0,.07)","rgba(255,255,255,.08)"],.08,.18,2,5);
+  // サイディングの横目地
+  x2.strokeStyle="rgba(0,0,0,.12)"; x2.lineWidth=2;
+  for(let y=52;y<h-36;y+=26){ x2.beginPath(); x2.moveTo(0,y); x2.lineTo(w,y); x2.stroke(); }
+  x2.strokeStyle="rgba(255,255,255,.10)";
+  for(let y=55;y<h-36;y+=26){ x2.beginPath(); x2.moveTo(0,y); x2.lineTo(w,y); x2.stroke(); }
+  // 屋根帯（上部）: 瓦の段と汚れ
+  x2.fillStyle=roof; x2.fillRect(0,0,w,36);
+  for(let y=8;y<36;y+=10){ x2.fillStyle="rgba(0,0,0,.22)"; x2.fillRect(0,y,w,2); }
+  speckle(x2,w,36,220,["rgba(0,0,0,.25)","rgba(255,255,255,.12)"],.15,.3,2,4);
+  // 基礎（下部のコンクリ帯）と足元の土汚れ
+  x2.fillStyle="#8f8c86"; x2.fillRect(0,h-42,w,42);
+  x2.save(); x2.translate(0,h-42); speckle(x2,w,42,300,["#76736c","#9b988f","#5d5a52"],.15,.3,1,3); x2.restore();
+  const gg=x2.createLinearGradient(0,h-110,0,h);
+  gg.addColorStop(0,"rgba(42,40,32,0)"); gg.addColorStop(1,"rgba(42,40,32,.38)");
+  x2.fillStyle=gg; x2.fillRect(0,h-110,w,110);
+  // 窓（白枠＋十字桟＋ガラスの反射）
+  const win=(x,y,ww,hh)=>{ x2.fillStyle="rgba(0,0,0,.30)"; x2.fillRect(x-5,y-5,ww+10,hh+10);
+    x2.fillStyle="#e9e6de"; x2.fillRect(x-3,y-3,ww+6,hh+6);
+    const wg=x2.createLinearGradient(x,y,x+ww,y+hh);
+    wg.addColorStop(0,"#b9d6e2"); wg.addColorStop(.55,"#5f7d8c"); wg.addColorStop(1,"#87a9ba");
+    x2.fillStyle=wg; x2.fillRect(x,y,ww,hh);
+    x2.fillStyle="rgba(255,255,255,.32)"; x2.beginPath();
+    x2.moveTo(x+5,y+hh-7); x2.lineTo(x+ww*.44,y+5); x2.lineTo(x+ww*.62,y+5); x2.lineTo(x+ww*.2,y+hh-7); x2.fill();
+    x2.strokeStyle="#e9e6de"; x2.lineWidth=5;
+    x2.beginPath(); x2.moveTo(x+ww/2,y); x2.lineTo(x+ww/2,y+hh);
+    x2.moveTo(x,y+hh/2); x2.lineTo(x+ww,y+hh/2); x2.stroke(); };
+  win(52,140,96,124); win(336,110,112,98);
+  // 玄関ドア（木目＋取っ手＋小窓）
+  x2.fillStyle="rgba(0,0,0,.32)"; x2.fillRect(208,192,88,220);
+  x2.fillStyle="#5d4433"; x2.fillRect(213,197,78,210);
+  x2.strokeStyle="rgba(0,0,0,.28)"; x2.lineWidth=2;
+  for(let y=214;y<400;y+=24){ x2.beginPath(); x2.moveTo(216,y); x2.lineTo(288,y); x2.stroke(); }
+  x2.fillStyle="#aebfca"; x2.fillRect(228,214,48,64);
+  x2.strokeStyle="#3c2c1e"; x2.lineWidth=3; x2.strokeRect(228,214,48,64);
+  x2.fillStyle="#d8b25c"; x2.beginPath(); x2.arc(282,308,4.5,0,TAU); x2.fill();
+  // ポストと表札
+  x2.fillStyle="#a33f2e"; x2.fillRect(312,296,36,46);
+  x2.fillStyle="rgba(0,0,0,.4)"; x2.fillRect(312,296,36,8);
+  x2.fillStyle="#e8e2d2"; x2.fillRect(316,258,28,20);
+  // 壁の雨だれ（窓の下）
+  [[70,268],[360,212]].forEach(p=>{ const sg=x2.createLinearGradient(0,p[1],0,p[1]+90);
+    sg.addColorStop(0,"rgba(40,40,36,.25)"); sg.addColorStop(1,"rgba(40,40,36,0)");
+    x2.fillStyle=sg; x2.fillRect(p[0],p[1],rand(14,26),90); });
+ }); t.anisotropy=8; return t; }
+/* 屋根瓦テクスチャ（色はマテリアルカラーで付ける） */
+let ROOF_TEX=null;
+function roofTexture(){ if(ROOF_TEX) return ROOF_TEX;
+  ROOF_TEX=cnv(256,256,(x2,w,h)=>{ x2.fillStyle="#cfcac2"; x2.fillRect(0,0,w,h);
+    for(let y=0;y<h;y+=26){ x2.fillStyle="rgba(0,0,0,.30)"; x2.fillRect(0,y,w,4);
+      x2.fillStyle="rgba(255,255,255,.18)"; x2.fillRect(0,y+4,w,4); }
+    for(let y=0;y<h;y+=26) for(let x=((y/26)%2)*18;x<w;x+=36){ x2.fillStyle="rgba(0,0,0,.20)"; x2.fillRect(x,y,3,26); }
+    speckle(x2,w,h,900,["rgba(0,0,0,.16)","rgba(255,255,255,.14)","rgba(90,80,60,.14)"],.1,.24,1,4);
+  }); return ROOF_TEX; }
+/* 生け垣テクスチャ（葉の粒） */
+let HEDGE_TEX=null;
+function hedgeTexture(){ if(HEDGE_TEX) return HEDGE_TEX;
+  HEDGE_TEX=cnv(128,128,(x2,w,h)=>{ x2.fillStyle="#3d6330"; x2.fillRect(0,0,w,h);
+    speckle(x2,w,h,1700,["#2c4c22","#527a38","#679a48","#243d1c"],.25,.6,2,5);
+    speckle(x2,w,h,340,["#86b45e","#a5c878"],.18,.42,1,3);
+    speckle(x2,w,h,120,["#1d3315"],.3,.55,2,4);
+  }); HEDGE_TEX.repeat.set(3,1); return HEDGE_TEX; }
 function waterTexture(){ return cnv(256,256,(x2,w,h)=>{ x2.fillStyle="#1d5f86"; x2.fillRect(0,0,w,h);
   for(let i=0;i<130;i++){ x2.strokeStyle=`rgba(255,255,255,${rand(.04,.13)})`; x2.lineWidth=rand(1,2.4);
     const y=rand(0,h),x0=rand(-30,w); x2.beginPath(); x2.moveTo(x0,y); x2.lineTo(x0+rand(18,60),y+rand(-3,3)); x2.stroke(); }
@@ -877,7 +991,7 @@ function buildWorld(){
 const lightHeads=[]; // {nodeId, axis:'ns'|'ew', lamps:{r,y,g}}
 function buildCrosswalksAndLights(){
   const stripeGeo=new THREE.BoxGeometry(0.55,0.03,2.6);
-  const stripeMat=new THREE.MeshBasicMaterial({color:0xf2f2ee});
+  const stripeMat=new THREE.MeshLambertMaterial({color:0xd9d9d0});
   const spots=[];
   LIGHT_NODES.forEach(id=>{ const n=NODES[id];
     [[0,-1],[0,1],[-1,0],[1,0]].forEach(d=>{ for(let i=-2;i<=2;i++){
@@ -892,7 +1006,7 @@ function buildCrosswalksAndLights(){
   LIGHT_NODES.forEach(id=>{ const n=NODES[id];
     [[0,-1],[0,1],[-1,0],[1,0]].forEach(d=>{ stopSpots.push([n.x+d[0]*8.6-d[1]*2.2, n.z+d[1]*8.6-d[0]*2.2, d[0]?Math.PI/2:0]); }); });
   const stopInst=new THREE.InstancedMesh(new THREE.BoxGeometry(3.6,0.03,0.55),
-    new THREE.MeshBasicMaterial({color:0xf2f2ee}),stopSpots.length);
+    new THREE.MeshLambertMaterial({color:0xd9d9d0}),stopSpots.length);
   stopSpots.forEach((s,i)=>{ E.set(0,s[2],0); Q.setFromEuler(E); V.set(s[0],0.115,s[1]); M.compose(V,Q,Sv); stopInst.setMatrixAt(i,M); });
   worldGroup.add(stopInst);
   const poleMat=new THREE.MeshLambertMaterial({color:0x2c2f33});
@@ -1152,12 +1266,12 @@ function addHouse(x,z,ry,big){
   const body=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);
   body.position.y=h/2; body.castShadow=true; body.receiveShadow=true; g.add(body);
   const roof=new THREE.Mesh(prismGeo(w+0.9,rand(1.7,2.6),d+0.9),
-    new THREE.MeshLambertMaterial({color:pick(HOUSE_ROOFS)}));
+    new THREE.MeshLambertMaterial({map:roofTexture(),color:pick(HOUSE_ROOFS)}));
   roof.position.y=h-0.05; roof.castShadow=true; g.add(roof);
   if(Math.random()<.4){ const ch=new THREE.Mesh(new THREE.BoxGeometry(.7,1.1,.7),
     new THREE.MeshLambertMaterial({color:0xa89880})); ch.position.set(w*.25,h+1.0,d*.2); g.add(ch); }
   // 生け垣と庭
-  const hedgeM=new THREE.MeshLambertMaterial({color:0x476f36});
+  const hedgeM=new THREE.MeshLambertMaterial({map:hedgeTexture()});
   const hg=new THREE.Mesh(new THREE.BoxGeometry(w+1.6,0.75,0.55),hedgeM);
   hg.position.set(0,0.38,d/2+1.6); hg.castShadow=true; g.add(hg);
   const hg2=new THREE.Mesh(new THREE.BoxGeometry(0.55,0.75,d+2.6),hedgeM);
@@ -1416,14 +1530,95 @@ function buildPort(){
     new THREE.MeshBasicMaterial({color:0xffe9a8})); ltTop.position.y=18; lt.add(ltTop);
   worldGroup.add(lt);
 }
+/* ---- 樹木システム（v6: 樹種別シルエット＋個体ごとの色ムラ） ----
+   0:広葉樹（不規則な樹冠） 1:針葉樹（段々のコーン） 2:街路樹（剪定された樹冠） 3:枯れ気味（まばら） */
+function mergeGeos(parts){
+  const pos=[],nor=[];
+  const M=new THREE.Matrix4(),Q=new THREE.Quaternion(),E=new THREE.Euler(),V=new THREE.Vector3(),S=new THREE.Vector3();
+  parts.forEach(p=>{ const g=p.geo.toNonIndexed();
+    E.set(p.rx||0,p.ry||0,p.rz||0); Q.setFromEuler(E);
+    V.set(p.x||0,p.y||0,p.z||0); S.set(p.sx||1,p.sy||1,p.sz||1);
+    M.compose(V,Q,S); g.applyMatrix4(M);
+    const pa=g.attributes.position.array, na=g.attributes.normal.array;
+    for(let i=0;i<pa.length;i++) pos.push(pa[i]);
+    for(let i=0;i<na.length;i++) nor.push(na[i]);
+    g.dispose(); });
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute("position",new THREE.Float32BufferAttribute(pos,3));
+  geo.setAttribute("normal",new THREE.Float32BufferAttribute(nor,3));
+  return geo;
+}
+function jitterGeo(geo,amt,seed){
+  const p=geo.attributes.position, seen={};
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
+    const key=Math.round(x*36)+"_"+Math.round(y*36)+"_"+Math.round(z*36);
+    if(!(key in seen)){ const hh=Math.sin(x*12.9898*seed+y*78.233*seed+z*37.719)*43758.5453;
+      seen[key]=(hh-Math.floor(hh)-.5)*2*amt; }
+    const d=seen[key], L=Math.hypot(x,y,z)||1;
+    p.setXYZ(i,x+x/L*d,y+y/L*d,z+z/L*d);
+  }
+  geo.computeVertexNormals(); return geo;
+}
+const TREE_DEFS=[
+  { trunkH:1.7, cols:["#4e7d3a","#5d8a3e","#3f6d2f","#679540","#557f35","#74993f","#486f31"] },
+  { trunkH:0.9, cols:["#2f5d33","#356b3a","#2a5230","#3a7040","#2e5a38"] },
+  { trunkH:2.3, cols:["#5c8f3e","#4e7d3a","#679540","#527f36","#619544"] },
+  { trunkH:1.9, cols:["#7a7a3f","#8a7a42","#6d6b35","#7d6b38","#5f7038"] },
+];
+let TREE_GEOS=null;
+function treeGeos(){
+  if(TREE_GEOS) return TREE_GEOS;
+  const sph=(r,x,y,z,sy)=>({geo:new THREE.SphereGeometry(r,7,6),x,y,z,sy:sy||1});
+  const cone=(r,hh,x,y,z)=>({geo:new THREE.ConeGeometry(r,hh,7),x,y,z});
+  TREE_GEOS=[
+    jitterGeo(mergeGeos([ sph(1.55,0,1.35,0), sph(1.05,.95,.85,.25), sph(.95,-.9,.95,-.3),
+      sph(.8,.15,2.05,-.55), sph(.7,-.35,1.9,.6) ]),.17,1.7),
+    jitterGeo(mergeGeos([ cone(1.5,2.0,0,1.0,0), cone(1.12,1.7,0,2.05,0), cone(.72,1.4,0,3.0,0) ]),.05,2.3),
+    jitterGeo(mergeGeos([ sph(1.5,0,1.05,0,.78), sph(.9,.5,1.55,.3) ]),.07,3.1),
+    jitterGeo(mergeGeos([ sph(.78,.3,.8,0), sph(.55,-.55,1.15,.25), sph(.45,.05,1.5,-.3) ]),.13,4.3),
+  ];
+  return TREE_GEOS;
+}
+/* pts: [x,z,scale] の配列を樹種ミックスで植える。mode: wild/park/street/windbreak */
+function plantTrees(pts,mode){
+  if(!pts.length) return;
+  const geos=treeGeos();
+  const W= mode==="street" ? [0.15,0,0.85,0]
+         : mode==="windbreak" ? [0.5,0.5,0,0]
+         : mode==="park" ? [0.58,0.12,0.30,0]
+         : [0.56,0.30,0,0.14];
+  const buckets=[[],[],[],[]];
+  pts.forEach(p=>{ let r=Math.random(),acc=0,si=3;
+    for(let i=0;i<4;i++){ acc+=W[i]; if(r<=acc){ si=i; break; } }
+    buckets[si].push(p); });
+  const M=new THREE.Matrix4(),Q=new THREE.Quaternion(),E=new THREE.Euler(),V=new THREE.Vector3(),Sv=new THREE.Vector3();
+  // 幹（全樹種まとめて1メッシュ。樹種で高さを変える）
+  const trunkGeo=new THREE.CylinderGeometry(.17,.27,1,5); trunkGeo.translate(0,.5,0);
+  const flat=[]; buckets.forEach((b,si)=>b.forEach(p=>flat.push([p,si])));
+  const ti=new THREE.InstancedMesh(trunkGeo,new THREE.MeshLambertMaterial({color:0x6a4a32}),flat.length);
+  flat.forEach((it,i)=>{ const p=it[0],s=p[2];
+    E.set(0,rand(0,TAU),0); Q.setFromEuler(E);
+    V.set(p[0],groundH(p[0],p[1]),p[1]); Sv.set(s,TREE_DEFS[it[1]].trunkH*s,s);
+    M.compose(V,Q,Sv); ti.setMatrixAt(i,M); });
+  ti.castShadow=true; worldGroup.add(ti);
+  // 樹冠（樹種ごとに1メッシュ＋個体色）
+  buckets.forEach((b,si)=>{ if(!b.length) return; const def=TREE_DEFS[si];
+    const ci=new THREE.InstancedMesh(geos[si],new THREE.MeshLambertMaterial({color:0xffffff}),b.length);
+    b.forEach((p,i)=>{ const s=p[2];
+      E.set(0,rand(0,TAU),0); Q.setFromEuler(E);
+      V.set(p[0],groundH(p[0],p[1])+def.trunkH*s,p[1]);
+      Sv.set(s*rand(.85,1.18),s*rand(.88,1.22),s*rand(.85,1.18));
+      M.compose(V,Q,Sv); ci.setMatrixAt(i,M);
+      ci.setColorAt(i,new THREE.Color(pick(def.cols))); });
+    if(ci.instanceColor) ci.instanceColor.needsUpdate=true;
+    ci.castShadow=true; worldGroup.add(ci); });
+}
+
 /* 自然・街灯・標識 */
 let cloudGroup=null, streetLampHeads=null;
 function buildNature(){
-  /* 木（インスタンシング） */
-  const trunkG=new THREE.CylinderGeometry(.22,.3,1.6,5);
-  const canG=new THREE.SphereGeometry(1.9,7,6);
-  const trunkM=new THREE.MeshLambertMaterial({color:0x6a4a32});
-  const canM=new THREE.MeshLambertMaterial({color:0x4e7d3a});
+  /* 木（v6: 樹種別シルエット） */
   const treePts=[];
   for(let i=0;i<420;i++){ const x=rand(-1150,1150),z=rand(-1150,1150);
     if(!inIsland(x,z)) continue;
@@ -1434,14 +1629,11 @@ function buildNature(){
     if(onRoad) continue;
     treePts.push([x,z,rand(.8,1.5)]);
   }
-  for(let i=0;i<26;i++) treePts.push([462+rand(-34,34),102+rand(-34,34),rand(.8,1.3)]); // 公園の木
-  const ti=new THREE.InstancedMesh(trunkG,trunkM,treePts.length);
-  const ci=new THREE.InstancedMesh(canG,canM,treePts.length);
+  plantTrees(treePts,"wild");
+  const parkPts=[];
+  for(let i=0;i<26;i++) parkPts.push([462+rand(-34,34),102+rand(-34,34),rand(.8,1.3)]); // 公園の木
+  plantTrees(parkPts,"park");
   const M=new THREE.Matrix4(),Q=new THREE.Quaternion(),V=new THREE.Vector3(),Sv=new THREE.Vector3();
-  treePts.forEach((t,i)=>{ const ty=groundH(t[0],t[1]);
-    V.set(t[0],ty+0.8*t[2],t[1]); Sv.set(t[2],t[2],t[2]); M.compose(V,Q,Sv); ti.setMatrixAt(i,M);
-    V.set(t[0],ty+(1.6+1.6)*t[2],t[1]); M.compose(V,Q,Sv); ci.setMatrixAt(i,M); });
-  ti.castShadow=ci.castShadow=true; worldGroup.add(ti); worldGroup.add(ci);
   /* 山（遠景） */
   const hillM=new THREE.MeshLambertMaterial({color:0x55763f});
   [[-700,-820,260,120],[-350,-900,320,150],[80,-950,300,130],[700,-800,280,110],[-950,-300,240,100]].forEach(h=>{
@@ -1519,7 +1711,7 @@ function buildPortExtra(){
 }
 /* 田舎の密度（生け垣・水田・畦） */
 function buildRural(){
-  const hedgeM=new THREE.MeshLambertMaterial({color:0x446b33});
+  const hedgeM=new THREE.MeshLambertMaterial({map:hedgeTexture()});
   const segs=[];
   FIELDS.forEach(f=>{ const [fx,fz,fw,fd]=f;
     segs.push({x:fx,z:fz-fd/2,len:fw,ry:0}); segs.push({x:fx,z:fz+fd/2,len:fw,ry:0});
@@ -1535,18 +1727,11 @@ function buildRural(){
   [1,4,9].forEach(fi=>{ const f=FIELDS[fi]; if(!f) return;
     const p=new THREE.Mesh(new THREE.PlaneGeometry(f[2]-1.5,f[3]-1.5),paddyM);
     p.rotation.x=-Math.PI/2; p.position.set(f[0],groundH(f[0],f[1])+0.07,f[1]); p.receiveShadow=true; worldGroup.add(p); });
-  // 防風林（田畑の脇の木列）
-  const trunkM=new THREE.MeshLambertMaterial({color:0x6a4a32});
-  const canM=new THREE.MeshLambertMaterial({color:0x3f6d2f});
+  // 防風林（田畑の脇の木列: 針葉樹と広葉樹の混植）
   const pts=[];
   FIELDS.forEach(f=>{ const n=Math.floor(f[2]/16);
     for(let k=0;k<n;k++) if(Math.random()<.7) pts.push([f[0]-f[2]/2+8+k*16, f[1]-f[3]/2-4, rand(.9,1.4)]); });
-  const ti=new THREE.InstancedMesh(new THREE.CylinderGeometry(.22,.3,1.7,5),trunkM,pts.length);
-  const ci=new THREE.InstancedMesh(new THREE.SphereGeometry(2,7,6),canM,pts.length);
-  pts.forEach((t,i)=>{ const ty=groundH(t[0],t[1]);
-    V.set(t[0],ty+0.85*t[2],t[1]); Sv.set(t[2],t[2],t[2]); Q.identity(); M.compose(V,Q,Sv); ti.setMatrixAt(i,M);
-    V.set(t[0],ty+3.1*t[2],t[1]); M.compose(V,Q,Sv); ci.setMatrixAt(i,M); });
-  ti.castShadow=ci.castShadow=true; worldGroup.add(ti); worldGroup.add(ci);
+  plantTrees(pts,"windbreak");
 }
 /* 街路の密度（街路樹・駐車車両・自販機・ガードレール・バス停） */
 function buildCityDetails(){
@@ -1556,14 +1741,8 @@ function buildCityDetails(){
     for(let i=0;i<n;i++){ const p=edgePoint(e,(i+0.5)/n);
       const side=((i+e.id)%2===0)?1:-1, off=(e.w/2+2.7)*side;
       treePts.push([p.x+p.dz*off, p.z-p.dx*off, rand(.85,1.25)]); } });
-  const trunkM=new THREE.MeshLambertMaterial({color:0x6a4a32});
-  const canM=new THREE.MeshLambertMaterial({color:0x4e7d3a});
-  const ti=new THREE.InstancedMesh(new THREE.CylinderGeometry(.2,.28,1.7,5),trunkM,treePts.length);
-  const ci=new THREE.InstancedMesh(new THREE.SphereGeometry(1.85,7,6),canM,treePts.length);
+  plantTrees(treePts,"street");
   const M=new THREE.Matrix4(),Q=new THREE.Quaternion(),V=new THREE.Vector3(),Sv=new THREE.Vector3();
-  treePts.forEach((t,i)=>{ V.set(t[0],0.85*t[2],t[1]); Sv.set(t[2],t[2],t[2]); Q.identity(); M.compose(V,Q,Sv); ti.setMatrixAt(i,M);
-    V.set(t[0],3*t[2],t[1]); M.compose(V,Q,Sv); ci.setMatrixAt(i,M); });
-  ti.castShadow=ci.castShadow=true; worldGroup.add(ti); worldGroup.add(ci);
   /* 駐車車両（路肩・駐車場・駅前・ディーラー） */
   const spots=PARK_SPOTS.slice();
   EDGES.forEach(e=>{ if(e.type!=="city") return; const L=edgeLen(e), n=Math.floor(L/38);
@@ -1963,21 +2142,18 @@ function buildFillWorld(){
   const forest=[];
   for(let i=0;i<7200&&forest.length<2150;i++){ const x=rand(-1180,1180),z=rand(-1180,1180);
     if(clearSpot(x,z,13)) forest.push([x,z,rand(.9,1.8)]); }
-  const fti=new THREE.InstancedMesh(new THREE.CylinderGeometry(.24,.34,1.8,5),
-    new THREE.MeshLambertMaterial({color:0x5f4230}),forest.length);
-  const fci=new THREE.InstancedMesh(new THREE.SphereGeometry(2.1,7,6),
-    new THREE.MeshLambertMaterial({color:0x446f31}),forest.length);
-  forest.forEach((t,i)=>{ const ty=groundH(t[0],t[1]);
-    V.set(t[0],ty+0.9*t[2],t[1]); Sv.set(t[2],t[2],t[2]); Q.identity(); M.compose(V,Q,Sv); fti.setMatrixAt(i,M);
-    V.set(t[0],ty+3.4*t[2],t[1]); M.compose(V,Q,Sv); fci.setMatrixAt(i,M); });
-  fti.castShadow=fci.castShadow=true; worldGroup.add(fti); worldGroup.add(fci);
+  plantTrees(forest,"wild");
   /* 茂み */
   const bush=[];
   for(let i=0;i<1800&&bush.length<650;i++){ const x=rand(-1180,1180),z=rand(-1180,1180);
     if(clearSpot(x,z,10)) bush.push([x,z,rand(.7,1.6)]); }
   const bi=new THREE.InstancedMesh(new THREE.SphereGeometry(1.05,7,6),
-    new THREE.MeshLambertMaterial({color:0x527a38}),bush.length);
-  bush.forEach((t,i)=>{ V.set(t[0],groundH(t[0],t[1])+0.5*t[2],t[1]); Sv.set(t[2],t[2]*0.62,t[2]); Q.identity(); M.compose(V,Q,Sv); bi.setMatrixAt(i,M); });
+    new THREE.MeshLambertMaterial({color:0xffffff}),bush.length);
+  bush.forEach((t,i)=>{ V.set(t[0],groundH(t[0],t[1])+0.5*t[2],t[1]);
+    Sv.set(t[2]*rand(.85,1.4),t[2]*0.62*rand(.75,1.3),t[2]*rand(.85,1.4));
+    E.set(0,rand(0,TAU),0); Q.setFromEuler(E); M.compose(V,Q,Sv); bi.setMatrixAt(i,M);
+    bi.setColorAt(i,new THREE.Color(pick(["#527a38","#446b33","#5d8a3e","#3f6d2f","#679540","#6d6b35"]))); });
+  if(bi.instanceColor) bi.instanceColor.needsUpdate=true;
   bi.castShadow=true; worldGroup.add(bi);
   /* 岩 */
   const rocks=[];
