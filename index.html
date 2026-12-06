@@ -123,7 +123,7 @@
   </div>
   <div id="hudTopRight">
     <canvas id="minimap" width="296" height="296"></canvas>
-    <div class="chip" id="verChip">Drivin' hoppin' prak ・ バージョン 9</div>
+    <div class="chip" id="verChip">Drivin' hoppin' prak ・ バージョン 10</div>
   </div>
   <button id="menuBtn">☰ メニュー</button>
   <div class="chip" id="banner"></div>
@@ -147,7 +147,7 @@
 <div class="screen on" id="titleScreen">
   <div class="card" id="titleCard">
     <div id="gameTitle">Drivin' hoppin' prak</div>
-    <div class="subtitle">島の街を生きるドライブ生活 ― 家・仕事・買い物・相棒とのドライブ<br>バージョン 9</div>
+    <div class="subtitle">島の街を生きるドライブ生活 ― 家・仕事・買い物・相棒とのドライブ<br>バージョン 10</div>
     <div class="row" style="justify-content:center; margin-bottom:10px;">
       <input id="nameInput" placeholder="ドライバー名" maxlength="10" style="width:170px; text-align:center;" />
     </div>
@@ -210,15 +210,17 @@
 <script>
 "use strict";
 /* =====================================================================
-   Drivin' hoppin' prak  バージョン 9
+   Drivin' hoppin' prak  バージョン 10
    島1枚: 大都市(高速+ジャンクション) / 田舎(田畑・川・橋) / 港町
+   v10: 島を北と東へ大拡張。都会のメトロシティ / 峠の先の田舎町「きたまち」 /
+        東ビーチを、高速・峠道・海岸道の長距離ドライブでつなぐ（運転が主役）
    v4: 本格地形（丘・谷・高台住宅地・橋・切通し）/ 縁石・側溝・擁壁で境目を明示
        西裏町（老朽化した路地地区）/ 喫煙所と路上喫煙・パトカー検問の生活場面
    v6: 近景の質上げ（路面テクスチャ高精細化・樹種別シルエットの木・家まわり質感）
    v8: 運転中は自動追従カメラ（徒歩は手動のまま）/ 白いピラミッド山を廃止し
        自然な稜線の山並みに作り替え / 平原を田畑・林・集落で埋めて殺風景を解消
    ===================================================================== */
-const VERSION = "9";
+const VERSION = "10";
 const SAVE_KEY = "dhp_save_v1", SAVE_BAK = "dhp_save_v1_backup";
 const $ = id => document.getElementById(id);
 const clamp=(v,a,b)=>v<a?a:(v>b?b:v);
@@ -400,8 +402,57 @@ edge(sl2,sl3,{w:3.6,type:"rural",side:false});
 edge(sl3,fN4,{w:4.5,type:"rural",pts:[[34,545],[52,578],[60,600]]});
 /* 信号のある交差点 = グリッド全交差点 */
 const LIGHT_NODES=new Set(); Object.values(gridId).forEach(id=>LIGHT_NODES.add(id));
-/* 島の輪郭（極座標ノイズ） */
-function islandR(th){ return 1150 + 90*Math.sin(3*th+1.3) + 60*Math.sin(7*th) + 40*Math.cos(5*th-0.7); }
+/* ================= v10: 大拡張（もっと広く、性格の違う街々を長距離ドライブでつなぐ） =================
+   東: メトロシティ（都会） / 北: 峠を越えた先の田舎町「きたまち」 / 東海岸: ビーチリゾート
+   街と街は 高速・峠道・海岸道 でつなぎ、移動そのものをドライブにする */
+/* メトロシティ（東の大都会: 大通りの碁盤目） */
+const METRO_XS=[1380,1500,1620,1740], METRO_ZS=[-280,-160,-40,80,200];
+const metroId={};
+METRO_XS.forEach((x,i)=>METRO_ZS.forEach((z,j)=>{ metroId[i+","+j]=nodeAt(x,z); }));
+METRO_XS.forEach((x,i)=>{ for(let j=0;j<METRO_ZS.length-1;j++) edge(metroId[i+","+j],metroId[i+","+(j+1)],{w:13,side:true,light:true}); });
+METRO_ZS.forEach((z,j)=>{ for(let i=0;i<METRO_XS.length-1;i++) edge(metroId[i+","+j],metroId[(i+1)+","+j],{w:13,side:true,light:true}); });
+Object.values(metroId).forEach(id=>LIGHT_NODES.add(id));
+/* メトロへの接続（西コネクタ＋高速の延長とランプ） */
+edge(s2,metroId["0,2"],{w:11,side:true});
+const hwE2=nodeAt(1300,-300), hwE3=nodeAt(1620,-315);
+edge(hwE,hwE2,{w:15,type:"hwy"}); edge(hwE2,hwE3,{w:15,type:"hwy"});
+edge(hwE2,metroId["1,0"],{w:9,type:"rural",pts:[[1300,-300],[1400,-296],[1500,-280]]});
+edge(hwE3,metroId["3,0"],{w:9,type:"rural",pts:[[1620,-315],[1690,-302],[1740,-280]]});
+/* 北高速（ジャンクションから北へまっすぐ伸びる） */
+const hn1=nodeAt(880,-700), hn2=nodeAt(880,-1100);
+edge(jc,hn1,{w:15,type:"hwy"}); edge(hn1,hn2,{w:15,type:"hwy"});
+/* 北の町「きたまち」（田舎町: 低い家並みと商店街） */
+const nTW=nodeAt(-160,-1560), nTC=nodeAt(60,-1560), nTE=nodeAt(300,-1560);
+const nTN=nodeAt(60,-1700), nTS=nodeAt(60,-1420), nTW2=nodeAt(-160,-1440);
+edge(nTW,nTC,{w:9,side:true,sub:true}); edge(nTC,nTE,{w:9,side:true,sub:true});
+edge(nTN,nTC,{w:8,side:true,sub:true}); edge(nTC,nTS,{w:8,side:true,sub:true});
+edge(nTW,nTW2,{w:7,type:"rural",side:true}); edge(nTW2,nTS,{w:7,type:"rural",side:true});
+edge(hn2,nTE,{w:13,type:"hwy",pts:[[880,-1100],[815,-1310],[690,-1445],[510,-1525],[300,-1560]]});
+const nLO=nodeAt(-390,-1665);
+edge(nTW,nLO,{w:7,type:"rural",pts:[[-160,-1560],[-280,-1625],[-390,-1665]]});
+/* 北の峠（スイッチバックの山道: 市街地から北の町への景色の道） */
+const pS1=nodeAt(-120,-770), pS2=nodeAt(170,-900), pS3=nodeAt(-85,-1005), pS4=nodeAt(75,-1135), pS5=nodeAt(-45,-1265), pS6=nodeAt(130,-1330);
+edge(nN2,pS1,{w:7.5,type:"rural",pts:[[0,-640],[-70,-705],[-120,-770]]});
+edge(pS1,pS2,{w:7.5,type:"rural",pts:[[-120,-770],[60,-815],[170,-900]]});
+edge(pS2,pS3,{w:7.5,type:"rural",pts:[[170,-900],[40,-960],[-85,-1005]]});
+edge(pS3,pS4,{w:7.5,type:"rural",pts:[[-85,-1005],[-5,-1075],[75,-1135]]});
+edge(pS4,pS5,{w:7.5,type:"rural",pts:[[75,-1135],[15,-1205],[-45,-1265]]});
+edge(pS5,pS6,{w:7.5,type:"rural",pts:[[-45,-1265],[50,-1300],[130,-1330]]});
+edge(pS6,nTS,{w:7.5,type:"rural",pts:[[130,-1330],[95,-1380],[60,-1420]]});
+/* 東ビーチ（メトロの先の海岸リゾート: 海沿いの道＋内陸への帰り道でループ） */
+const rb1=nodeAt(1900,330), rb2=nodeAt(1800,520), rb3=nodeAt(1620,640), rMid=nodeAt(1240,600);
+edge(metroId["3,4"],rb1,{w:9,side:true,pts:[[1740,200],[1830,262],[1900,330]]});
+edge(rb1,rb2,{w:10,side:true}); edge(rb2,rb3,{w:10,side:true,pts:[[1800,520],[1710,585],[1620,640]]});
+edge(rb3,rMid,{w:10,type:"rural",pts:[[1620,640],[1430,622],[1240,600]]});
+edge(rMid,ns3,{w:10,type:"rural",pts:[[1240,600],[1050,592],[880,560]]});
+/* 島の輪郭（極座標ノイズ＋v10: 北と東へ大きく張り出す。南・西の海岸線は従来どおり＝港と集落は海辺のまま） */
+function angDiff(a,b){ let d=(a-b)%TAU; if(d>Math.PI)d-=TAU; if(d<-Math.PI)d+=TAU; return d; }
+function islandR(th){ let r=1150 + 90*Math.sin(3*th+1.3) + 60*Math.sin(7*th) + 40*Math.cos(5*th-0.7);
+  const gN=angDiff(th,-Math.PI/2), gE=angDiff(th,0.05), gNE=angDiff(th,-0.8);
+  r+=780*Math.exp(-(gN*gN)/(2*0.62*0.62));   // 北の大陸棚（北の町・峠・北の海岸山脈）
+  r+=720*Math.exp(-(gE*gE)/(2*0.42*0.42));   // 東の大陸棚（メトロ・東ビーチ）
+  r+=380*Math.exp(-(gNE*gNE)/(2*0.5*0.5));   // 北東の張り出し
+  return r; }
 function inIsland(x,z){ const r=Math.hypot(x,z); if(r<1) return true; return r < islandR(Math.atan2(z,x))-6; }
 /* 川の中心線 */
 const RIVER=[[-140,-980],[-250,-620],[-190,-320],[-320,-40],[-270,240],[-360,520],[-310,860]];
@@ -416,7 +467,13 @@ function riverDist(x,z){ let d=1e9;
   return d; }
 function gaussH(x,z,cx,cz,r,h){ const dx=(x-cx)/r,dz=(z-cz)/r; const d2=dx*dx+dz*dz; return d2>9?0:h*Math.exp(-d2); }
 const HILLS=[[-700,-750,300,42],[-350,-880,260,34],[150,-900,240,26],[720,-820,260,30],
-  [-980,-350,240,30],[-200,-450,180,10],[330,-500,170,9],[-1050,300,220,18],[1050,700,240,16],[-500,950,260,14]];
+  [-980,-350,240,30],[-200,-450,180,10],[330,-500,170,9],[-1050,300,220,18],[1050,700,240,16],[-500,950,260,14],
+  /* v10: 峠の頂上ドーム（広くなだらかな頂で茶屋が置ける）＋両脇の山 */
+  [0,-1090,520,40],[450,-1000,260,30],[-420,-1020,260,28],
+  /* v10: 北の町の背後の山と北の海岸山地 */
+  [-200,-1780,320,26],[420,-1800,300,24],[-700,-1900,320,30],[600,-1950,340,32],
+  /* v10: 東の内陸の丘とビーチ背後の丘 */
+  [1150,-780,260,18],[1250,180,240,13],[1500,640,260,15]];
 const TUNNEL_BUMP=[-745,-360,120,30];
 function plateauH(x,z){ const d=Math.hypot(x-250,z+815);
   const t=clamp((155-d)/75,0,1), s=t*t*(3-2*t); return 15*s; }
@@ -430,14 +487,18 @@ function hillH(x,z){ let h=0;
 /* 建物のある場所は造成して平らにする（マスク=0で平坦） */
 const FLAT_RECTS=[ // [x0,x1,z0,z1]
   [100,790,-250,410],[40,810,575,795],[895,1210,-150,390],[-490,490,-725,-565],
-  [-170,690,775,1010],[-10,490,375,645],[-130,200,-10,385],[-90,110,420,625]];
+  [-170,690,775,1010],[-10,490,375,645],[-130,200,-10,385],[-90,110,420,625],
+  /* v10: メトロシティ / 北の町 */
+  [1330,1830,-330,290],[-220,340,-1760,-1330]];
 const FLAT_DISCS=[[-790,120,178],[-450,-110,98],[-618,-528,46],[-708,-435,46],[-759,-293,46],
-  [-864,-204,46],[-908,-64,46],[-428,-128,40],[268,478,52]];
+  [-864,-204,46],[-908,-64,46],[-428,-128,40],[268,478,52],
+  /* v10: 北の展望台 / 東ビーチのホテルと道沿い / 灯台 / ビーチのGS */
+  [-390,-1665,42],[1900,330,70],[1800,520,70],[1620,640,70],[1862,445,55],[1745,600,55],[1010,760,46],[1500,700,40]];
 function flatMask(x,z){ let m=1;
   for(const r of FLAT_RECTS){ const dx=Math.max(r[0]-x,0,x-r[1]), dz=Math.max(r[2]-z,0,z-r[3]);
     m*=clamp(Math.hypot(dx,dz)/95,0,1); }
   for(const c of FLAT_DISCS){ m*=clamp((Math.hypot(x-c[0],z-c[1])-c[2])/75,0,1); }
-  const rr=Math.hypot(x,z); m*=clamp((1190-rr)/170,0,1); // 海岸へなだらかに
+  const rr=Math.hypot(x,z); m*=clamp((islandR(Math.atan2(z,x))-rr)/190,0,1); // 海岸へなだらかに（v10: 島の形に追随）
   return m; }
 function carveAmt(x,z){ const rd=riverDist(x,z); return 3.6*clamp(1-Math.max(0,rd-14)/46,0,1); }
 function terrainH(x,z){ return hillH(x,z)*flatMask(x,z) - carveAmt(x,z); }
@@ -475,6 +536,10 @@ const FIELDS=[
   /* v9: 密度底上げの追加区画（中央農地の南・東の野・北の野・西の海岸段丘・南西・北の街道脇・東の野） */
   [150,650,110,75,0x9cbf62],[760,365,105,78,0xc9a86a],[300,-590,100,70,0x8fbf5a],[-880,520,100,75,0x7fae4c],
   [-620,760,105,78,0xa8c46a],[-90,-360,105,75,0x9cbf62],[760,250,100,75,0xd8b878],
+  /* v10: 北の谷の畑（峠の向こう）・東の野・北の原 */
+  [300,-1350,120,85,0x8fbf5a],[470,-1300,110,80,0xc9a86a],[-320,-1380,120,85,0x7fae4c],[150,-1200,110,75,0xa8c46a],
+  [1150,-160,120,85,0x9cbf62],[1000,-120,110,80,0xd8b878],[1420,360,120,85,0x8fbf5a],[1150,700,110,80,0x7fae4c],
+  [-620,-1720,120,85,0x9cbf62],[720,-1680,120,85,0xc9a86a],
 ];
 /* 目的地プール（タクシー/配送） */
 const PLACES=[
@@ -482,15 +547,21 @@ const PLACES=[
   {n:"市役所前", x:420,z:196},{n:"中央公園", x:478,z:118},{n:"駅前ロータリー", x:606,z:-38},
   {n:"高層ビル街", x:352,z:-38},{n:"港町商店街", x:300,z:640},{n:"海辺の集落", x:-790,z:78},
   {n:"山あいの農場", x:-450,z:-104},{n:"川沿いの集落", x:-610,z:104},{n:"東の展望台", x:852,z:260},
-  {n:"高速北IC", x:0,z:-272},{n:"自宅前", x:96,z:180},{n:"南の灯台", x:700,z:614},{n:"西の漁港", x:-260,z:614},
+  {n:"高速北IC", x:0,z:-272},{n:"自宅前", x:96,z:180},{n:"東の岬の灯台", x:995,z:748},{n:"西の漁港", x:-260,z:614},
   {n:"東ニュータウン", x:1047,z:80},{n:"東の公園前", x:1047,z:140},
   {n:"北の集落", x:0,z:-616},{n:"南岬の集落", x:255,z:894},{n:"山あいの集落", x:-708,z:-410},{n:"中央の農場", x:82,z:428},
+  /* v10: 長距離ドライブ先の目的地 */
+  {n:"メトロ中央駅前", x:1440,z:-34},{n:"メトロタワー前", x:1680,z:-34},{n:"メトロ南商店街", x:1560,z:206},
+  {n:"北の町の商店街", x:60,z:-1546},{n:"道の駅 きたまち", x:228,z:-1598},{n:"峠の茶屋", x:58,z:-1140},
+  {n:"北の展望台", x:-378,z:-1658},{n:"東ビーチ", x:1800,z:520},{n:"ビーチホテル前", x:1842,z:440},
 ];
 const HOME={x:96,z:180};
 const DEALER={x:600,z:96};
 const LOGISTICS={x:470,z:655};
 const GAS_STATIONS=[{x:250,z:-238,n:"GS 高速北"},{x:352,z:712,n:"GS 港町"},{x:-762,z:96,n:"GS 集落"},{x:1047,z:-68,n:"GS 東"},
-  {x:16,z:-614,n:"GS 北"},{x:262,z:884,n:"GS 南岬"}];
+  {x:16,z:-614,n:"GS 北"},{x:262,z:884,n:"GS 南岬"},
+  /* v10: 長距離ルートの給油ポイント（街ごとに1つ） */
+  {x:1300,z:-160,n:"GS メトロ西"},{x:268,z:-1610,n:"GS 北の町"},{x:1500,z:700,n:"GS ビーチ"}];
 </script>
 <script>
 "use strict";
@@ -508,7 +579,7 @@ function speckle(ctx,w,h,n,cols,aMin,aMax,sMin,sMax){ for(let i=0;i<n;i++){ ctx.
   ctx.globalAlpha=rand(aMin,aMax); const s=rand(sMin,sMax); ctx.fillRect(rand(0,w),rand(0,h),s,s*rand(.5,1.4)); } ctx.globalAlpha=1; }
 
 /* ---- 地面テクスチャ（航空写真風に一枚絵で描く） ---- */
-const WORLD_R=1500;
+const WORLD_R=2300;
 function groundTexture(){
   const S=4096, c=document.createElement("canvas"); c.width=c.height=S; const x2=c.getContext("2d");
   const px=v=>(v+WORLD_R)/(WORLD_R*2)*S;
@@ -548,7 +619,9 @@ function groundTexture(){
   const patchCols=["#8a9a5c","#a8a468","#7d8f52","#98925f","#6f8a4e","#b0a878","#87955e","#93a06a"];
   const patchZones=[ // [x0,z0,x1,z1] 郊外・平原の帯
     [520,420,860,600],[880,360,1140,800],[580,-590,960,-340],[-1090,300,-800,640],
-    [-500,680,-120,880],[-260,-500,60,-330],[880,-160,1140,340],[-1090,-260,-900,240]];
+    [-500,680,-120,880],[-260,-500,60,-330],[880,-160,1140,340],[-1090,-260,-900,240],
+    /* v10: 北の谷・東の内陸・北の原・メトロ南の野 */
+    [-560,-1520,240,-1240],[900,-950,1320,-520],[1150,250,1500,720],[-1000,-1980,-200,-1620],[1500,-700,1850,-350]];
   patchZones.forEach(zn=>{ const n=randi(7,11);
     for(let i=0;i<n;i++){ const w=rand(60,190), d=rand(45,150);
       const wx0=rand(zn[0],Math.max(zn[0]+1,zn[2]-w)), wz0=rand(zn[1],Math.max(zn[1]+1,zn[3]-d));
@@ -566,6 +639,13 @@ function groundTexture(){
   // 山地（北西）
   for(let i=0;i<30;i++){ const X=px(rand(-1000,-350)),Y=px(rand(-1050,-450)),r=rand(40,140);
     const gg=x2.createRadialGradient(X,Y,4,X,Y,r); gg.addColorStop(0,"#4d7040"); gg.addColorStop(1,"rgba(77,112,64,0)");
+    x2.fillStyle=gg; x2.beginPath(); x2.arc(X,Y,r,0,TAU); x2.fill(); }
+  // v10: 北の山脈と東の丘陵の陰影
+  for(let i=0;i<30;i++){ const X=px(rand(-750,850)),Y=px(rand(-2080,-1480)),r=rand(50,170);
+    const gg=x2.createRadialGradient(X,Y,4,X,Y,r); gg.addColorStop(0,"#46683c"); gg.addColorStop(1,"rgba(70,104,60,0)");
+    x2.fillStyle=gg; x2.beginPath(); x2.arc(X,Y,r,0,TAU); x2.fill(); }
+  for(let i=0;i<14;i++){ const X=px(rand(950,1500)),Y=px(rand(-780,-350)),r=rand(40,120);
+    const gg=x2.createRadialGradient(X,Y,4,X,Y,r); gg.addColorStop(0,"#527248"); gg.addColorStop(1,"rgba(82,114,72,0)");
     x2.fillStyle=gg; x2.beginPath(); x2.arc(X,Y,r,0,TAU); x2.fill(); }
   // 田畑（色ムラ＋畝＋一部は水田）
   FIELDS.forEach((f,fi)=>{
@@ -666,6 +746,26 @@ function groundTexture(){
   x2.fillStyle="#5d9a4c"; x2.fillRect(px(1002),px(100),pw(92),pw(84));
   speckle(x2,S,S,260,["#4c8a3e","#71ac5e"],.08,.2,2,5);
   x2.fillStyle="#cbb98f"; x2.fillRect(px(1002),px(138),pw(92),pw(5));
+  // v10: メトロシティの地面（全面舗装＋区画ごとの色ムラ＋汚れ）
+  x2.fillStyle="#7e8286"; x2.fillRect(px(1332),px(-328),pw(496),pw(616));
+  speckle(x2,S,S,2600,["#6d7073","#8f9396","#5f6266","#9aa0a2"],.07,.17,2,7);
+  for(let i=0;i<METRO_XS.length-1;i++) for(let j=0;j<METRO_ZS.length-1;j++){
+    x2.fillStyle=`rgba(${randi(120,170)},${randi(120,166)},${randi(114,154)},.4)`;
+    x2.fillRect(px(METRO_XS[i]+7),px(METRO_ZS[j]+7),pw(METRO_XS[i+1]-METRO_XS[i]-14),pw(METRO_ZS[j+1]-METRO_ZS[j]-14)); }
+  for(let i=0;i<170;i++){ x2.fillStyle=`rgba(40,42,46,${rand(.1,.24)})`;
+    x2.fillRect(px(rand(1340,1820)),px(rand(-320,280)),pw(rand(6,20)),pw(rand(4,12))); }
+  // v10: 北の町の地面（土と舗装のムラ、畑の区画）
+  x2.fillStyle="#948e7c"; x2.fillRect(px(-216),px(-1756),pw(552),pw(372));
+  speckle(x2,S,S,1100,["#847d68","#a39c86","#78725f"],.07,.16,2,6);
+  for(let i=0;i<14;i++){ x2.fillStyle=`rgba(${pick(["111,143,82","148,133,95","138,138,128","120,110,84"])},${rand(.25,.45)})`;
+    x2.fillRect(px(rand(-200,320)),px(rand(-1740,-1400)),pw(rand(36,100)),pw(rand(22,54))); }
+  // v10: 東ビーチの地面（海沿いの砂とコンクリの帯）
+  x2.save(); x2.translate(px(1800),px(500)); x2.rotate(-0.52);
+  x2.fillStyle="#cfc0a0"; x2.fillRect(pw(-330),pw(-215),pw(660),pw(430));
+  speckle(x2,S,S,700,["#bfad84","#e0cda0","#b3a37e"],.08,.18,2,6);
+  x2.fillStyle="rgba(168,164,148,.75)"; x2.fillRect(pw(-330),pw(-52),pw(660),pw(96));
+  x2.restore();
+  speckle(x2,S,S,500,["#98927f","#bab4a2"],.06,.14,2,5);
   // 港のコンクリート
   x2.fillStyle="#8f9296"; x2.fillRect(px(60),px(600),pw(720),pw(160));
   speckle(x2,S,S,1500,["#7e8184","#9ea2a6"],.08,.16,2,6);
@@ -1018,7 +1118,7 @@ function buildWorld(){
   const sea=new THREE.Mesh(new THREE.PlaneGeometry(7000,7000),seaMat);
   sea.rotation.x=-Math.PI/2; sea.position.y=-0.55; worldGroup.add(sea);
   /* 島の地面（v4: 頂点を地形関数で持ち上げた起伏のある地面） */
-  const gGeo=new THREE.PlaneGeometry(WORLD_R*2,WORLD_R*2,200,200); gGeo.rotateX(-Math.PI/2);
+  const gGeo=new THREE.PlaneGeometry(WORLD_R*2,WORLD_R*2,256,256); gGeo.rotateX(-Math.PI/2);
   const gp=gGeo.attributes.position;
   for(let i=0;i<gp.count;i++) gp.setY(i, groundH(gp.getX(i), gp.getZ(i)));
   gGeo.computeVertexNormals();
@@ -1081,8 +1181,8 @@ function buildWorld(){
     worldGroup.add(m);
   });
   buildCrosswalksAndLights();
-  buildCity(); buildHouses(); buildPort(); buildPortExtra(); buildNature(); buildRural(); buildSigns(); buildCityDetails();
-  buildSuburb(); buildLifeDetails(); buildFillAreas(); buildFillWorld();
+  buildCity(); buildMetro(); buildHouses(); buildPort(); buildPortExtra(); buildNature(); buildRural(); buildSigns(); buildCityDetails();
+  buildSuburb(); buildNewTowns(); buildLifeDetails(); buildFillAreas(); buildFillWorld();
   buildTerrainFeatures(); buildSlum(); buildLifeScenes();
 }
 /* 横断歩道＋信号 */
@@ -1294,7 +1394,8 @@ function addBuilding(x,z,w,d,h,face,type){
     else box(1.8,0.22,Math.min(d*0.5,7),canopyMat,x+fv[0]*(w/2+0.8),3.1,z,0,worldGroup,false);
   }
 }
-function fillEdge(a0,a1,fixed,side,downtown){
+function fillEdge(a0,a1,fixed,side,downtown,tall){
+  const HS=tall||1;
   let cur=a0+rand(0,0.25);
   while(cur<a1-8){
     const w=rand(13.5, downtown?27:21.5);
@@ -1302,7 +1403,7 @@ function fillEdge(a0,a1,fixed,side,downtown){
     const dep=rand(12, downtown?23:17);
     const c=cur+w/2; cur+=w+rand(0.05,0.35);
     let type,h; const r=Math.random();
-    if(downtown){ type=r<.58?"glass":"office"; h=type==="glass"?rand(38,96):rand(24,56); }
+    if(downtown){ type=r<.58?"glass":"office"; h=(type==="glass"?rand(38,96):rand(24,56))*HS; }
     else if(r<.4){ type="shop"; h=rand(7.5,10.5); }
     else if(r<.72){ type="apt"; h=rand(11,23); }
     else { type="office"; h=rand(13,30); }
@@ -1677,8 +1778,8 @@ function buildPort(){
       new THREE.MeshLambertMaterial({color:pick(contCols)})); cm.position.set(-8+i*9,6.9,rand(-3,3)); g.add(cm); }
     worldGroup.add(g);
   });
-  /* 灯台 */
-  const lt=new THREE.Group(); lt.position.set(700,0,600);
+  /* 灯台（v10: 東へ広がった海岸線に合わせて岬の先へ移設） */
+  const lt=new THREE.Group(); lt.position.set(1010,0,760);
   const ltB=new THREE.Mesh(new THREE.CylinderGeometry(2.6,3.6,17,10),new THREE.MeshLambertMaterial({color:0xf0f0ea}));
   ltB.position.y=8.5; ltB.castShadow=true; lt.add(ltB);
   const ltR=new THREE.Mesh(new THREE.CylinderGeometry(2.7,2.7,3.4,10),new THREE.MeshLambertMaterial({color:0xc23b2e}));
@@ -1804,9 +1905,12 @@ let cloudGroup=null, streetLampHeads=null, lampGlowPts=null;
 function buildNature(){
   /* 木（v6: 樹種別シルエット） */
   const treePts=[];
-  for(let i=0;i<900;i++){ const x=rand(-1150,1150),z=rand(-1150,1150);
+  for(let i=0;i<1800;i++){ const x=rand(-1400,2200),z=rand(-2200,1250);
     if(!inIsland(x,z)) continue;
     if(Math.abs(x)<760&&z>-160&&z<420&&x>60) continue; // 市街地は公園のみ
+    if(x>1300&&x<1900&&z>-360&&z<300) continue; // v10: メトロ市内
+    if(x>-260&&x<380&&z>-1800&&z<-1340) continue; // v10: 北の町
+    if(x>1480&&x<1960&&z>260&&z<760) continue; // v10: 東ビーチ
     let onRoad=false;
     for(const e of EDGES){ const p=edgePoint(e, clamp(((x-NODES[e.a].x)*(NODES[e.b].x-NODES[e.a].x)+(z-NODES[e.a].z)*(NODES[e.b].z-NODES[e.a].z))/Math.pow(edgeLen(e),2),0,1) );
       if(Math.hypot(p.x-x,p.z-z)<e.w/2+5){ onRoad=true; break; } }
@@ -1838,10 +1942,19 @@ function buildNature(){
           sx:r*rand(.95,1.2), sy:h, sz:r*rand(.8,.98), ry:rand(0,TAU) }); } }
     const m=new THREE.Mesh(jitterGeo(mergeGeosUV(parts),jit,seed),mat);
     worldGroup.add(m); return m; }
-  /* 北の山脈（海岸線に沿う主稜線: 峰の高さが波打つ） */
+  /* 北の山脈（海岸線に沿う主稜線: 峰の高さが波打つ。v10: 峠の位置で稜線を割り、峠道を通す） */
   ridgeMesh([[-1120,-430,34,150],[-1010,-700,58,185],[-830,-880,84,225],[-600,-975,102,255],
-    [-330,-1025,116,265],[-40,-1085,104,245],[270,-1060,88,205],[560,-1010,72,195],
-    [790,-880,56,190],[990,-720,38,165],[1105,-560,24,140]], hillM, 7, 7.3);
+    [-390,-1040,96,240],[-230,-1120,68,185]], hillM, 7, 7.3);
+  ridgeMesh([[230,-1140,64,180],[430,-1075,84,215],[620,-990,92,230],[820,-900,60,195],
+    [990,-720,38,165],[1105,-560,24,140]], hillM, 7, 8.1);
+  /* v10: 遠北の海岸山脈（北の町の背後に連なる） */
+  ridgeMesh([[-1450,-1780,42,190],[-950,-1930,68,225],[-350,-2000,86,255],[250,-1980,74,245],
+    [850,-1880,56,215],[1350,-1720,38,185]], hillM, 7, 9.1);
+  /* v10: 峠の両脇の岩稜 */
+  ridgeMesh([[-430,-960,48,165],[-470,-1160,56,180],[-440,-1360,42,160]], hillM, 6, 4.7);
+  ridgeMesh([[490,-990,50,170],[530,-1190,58,185],[480,-1390,40,155]], hillM, 6, 6.1);
+  /* v10: 東の海岸の丘 */
+  ridgeMesh([[1900,-540,30,150],[1990,-90,36,165],[2010,180,24,130]], hillM, 5, 8.9);
   /* 西の山地（北の山脈から南へ伸びる支尾根） */
   ridgeMesh([[-1040,-560,44,165],[-1085,-330,56,180],[-1100,-110,46,170],[-1060,80,30,150]], hillM, 6, 3.9);
   /* 南西の低い丘陵（岬の付け根） */
@@ -1875,9 +1988,11 @@ function buildNature(){
     lampGlowPts=new THREE.Points(lg,new THREE.PointsMaterial({map:glowTexture(),color:0xffc37a,size:3.4,
       transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false,sizeAttenuation:true}));
     worldGroup.add(lampGlowPts); }
-  /* v7: 南の海岸・港・岬にヤシ並木 */
+  /* v7: 南の海岸・港・岬にヤシ並木（v10: 島の海岸線全体をなぞる。北岸は抑えめ） */
   const beachPts=[];
-  for(let i=0;i<500&&beachPts.length<110;i++){ const x=rand(-1150,1150), z=rand(320,1150);
+  for(let i=0;i<1200&&beachPts.length<185;i++){ const th=rand(-0.6,4.4), rr=islandR(th)-rand(6,48);
+    const x=Math.cos(th)*rr, z=Math.sin(th)*rr;
+    if(z<-600&&Math.random()<0.85) continue;
     if(!inIsland(x,z)) continue; if(groundH(x,z)>4.5) continue;
     let bad=false;
     for(const e of EDGES){ const p=edgePoint(e, clamp(((x-NODES[e.a].x)*(NODES[e.b].x-NODES[e.a].x)+(z-NODES[e.a].z)*(NODES[e.b].z-NODES[e.a].z))/Math.pow(edgeLen(e),2),0,1) );
@@ -1939,7 +2054,7 @@ function buildPortExtra(){
   // v9: 停泊する小型漁船と航路ブイ
   const boatHullM=new THREE.MeshLambertMaterial({color:0xe8e4da});
   const boatCabM=new THREE.MeshLambertMaterial({color:0x37424e});
-  [[205,824,.2],[372,830,-.25],[648,826,.15],[742,792,.7]].forEach(bt=>{
+  [[205,824,.2],[372,830,-.25],[700,920,.15],[790,880,.7]].forEach(bt=>{
     const bg=new THREE.Group(); bg.position.set(bt[0],0,bt[1]); bg.rotation.y=bt[2];
     const hull=new THREE.Mesh(new THREE.BoxGeometry(10,1.8,3.4),boatHullM); hull.position.y=0.1; hull.castShadow=true; bg.add(hull);
     const cab=new THREE.Mesh(new THREE.BoxGeometry(2.6,1.7,2.2),boatCabM); cab.position.set(-1.6,1.6,0); cab.castShadow=true; bg.add(cab);
@@ -1950,7 +2065,7 @@ function buildPortExtra(){
   const buoyI=new THREE.InstancedMesh(new THREE.CylinderGeometry(.55,.75,1.6,8),
     new THREE.MeshLambertMaterial({color:0xffffff}),6);
   { const BM2=new THREE.Matrix4(),BV2=new THREE.Vector3(),BS2=new THREE.Vector3(1,1,1),BQ2=new THREE.Quaternion();
-    [[150,812],[250,842],[455,838],[590,842],[705,818],[790,760]].forEach((bp,i)=>{
+    [[150,812],[250,842],[455,838],[590,842],[760,890],[850,860]].forEach((bp,i)=>{
       BV2.set(bp[0],0.1,bp[1]); BM2.compose(BV2,BQ2,BS2); buoyI.setMatrixAt(i,BM2);
       buoyI.setColorAt(i,new THREE.Color(i%2?0xe8e8e8:0xc23b2e)); });
     if(buoyI.instanceColor) buoyI.instanceColor.needsUpdate=true; }
@@ -2073,6 +2188,8 @@ function buildSuburb(){
           if(Math.random()<ring[1]) return;
           const hx=p.x+nx*ring[0], hz=p.z+nz*ring[0];
           if(Math.hypot(hx-gsPos.x,hz-gsPos.z)<20) return;
+          if(Math.abs(hx-268)<27&&Math.abs(hz+1610)<27) return; // v10: 北の町のGS
+          if(Math.abs(hx-215)<32&&Math.abs(hz+1612)<26) return; // v10: 道の駅きたまちの敷地
           if(Math.abs(hx-1047)<72&&Math.abs(hz-140)<54) return; // 公園の敷地
           if(hz>48&&hz<97&&hx>948&&hx<1147) return; // 商店の並び
           let nearNode=false;
@@ -2323,6 +2440,85 @@ function buildLifeDetails(){
 }
 
 /* 余白の充填（北の商店街・学校・港への道の家並み） */
+/* ================= v10: メトロシティ（東の大都会） ================= */
+function buildMetro(){
+  cityTextures();
+  const lotMat=new THREE.MeshLambertMaterial({map:asphaltTexture("rural")});
+  for(let i=0;i<METRO_XS.length-1;i++) for(let j=0;j<METRO_ZS.length-1;j++){
+    const cx=(METRO_XS[i]+METRO_XS[i+1])/2, cz=(METRO_ZS[j]+METRO_ZS[j+1])/2;
+    const x0=METRO_XS[i]+9, x1=METRO_XS[i+1]-9, z0=METRO_ZS[j]+9, z1=METRO_ZS[j+1]-9;
+    if(i===0&&j===1){ // メトロ中央駅（南の通りに面した駅舎＋駅前広場）
+      const stMat=new THREE.MeshLambertMaterial({map:facadeTexture("#c8c2b4","#33505e",.35,3,12).map});
+      box(56,11,18,stMat,cx,5.5,-62,0); colliders.push({x:cx,z:-62,hw:29,hd:10});
+      box(60,1.2,22,new THREE.MeshLambertMaterial({color:0x707880}),cx,11.6,-62,0,worldGroup,false);
+      const sgn=new THREE.Mesh(new THREE.PlaneGeometry(16,2.6),
+        new THREE.MeshBasicMaterial({map:signTexture("メトロ中央駅","#1a3a5c","#ffffff"),side:THREE.DoubleSide}));
+      sgn.position.set(cx,9.4,-52.6); worldGroup.add(sgn);
+      for(let pk=0;pk<6;pk++) PARK_SPOTS.push({x:cx+rand(-38,38), z:-125+rand(-22,22),
+        ang:pick([0,Math.PI/2,-Math.PI/2,Math.PI])});
+      continue;
+    }
+    fillEdge(x0,x1,z0,"N",true,1.5); fillEdge(x0,x1,z1,"S",true,1.5);
+    fillEdge(z0,z1,x0,"W",true,1.5); fillEdge(z0,z1,x1,"E",true,1.5);
+    if(i===2&&j===1){ // ランドマークタワー（街のどこからでも見える目印）
+      addBuilding(cx,cz,30,30,150,1,"glass");
+      continue;
+    }
+    const iw=x1-x0-44, idp=z1-z0-44;
+    if(iw>14&&idp>14){
+      const lot=box(iw,0.14,idp,lotMat,cx,0.1,cz,0,worldGroup,false); lot.receiveShadow=true;
+      for(let pk=0;pk<9;pk++) PARK_SPOTS.push({x:cx+rand(-iw/2+3,iw/2-3), z:cz+rand(-idp/2+3,idp/2-3),
+        ang:pick([0,Math.PI/2,-Math.PI/2,Math.PI])});
+      const shedM=new THREE.MeshLambertMaterial({color:pick([0x9aa0a4,0x8a7a5f,0x707880,0xa89880])});
+      const nShed=randi(1,3);
+      for(let sh=0;sh<nShed;sh++){
+        const sw=rand(3.5,6), sdep=rand(3,4.5), shx=cx+pick([-1,1])*(iw/2-sw/2-0.5), shz=cz+pick([-1,1])*(idp/2-sdep/2-0.5);
+        box(sw,rand(2.4,3.4),sdep,shedM,shx,1.4,shz,0,worldGroup,false);
+        colliders.push({x:shx,z:shz,hw:sw/2+.3,hd:sdep/2+.3});
+      }
+      const shrubM=new THREE.MeshLambertMaterial({color:0x4e7d3a});
+      [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(cn=>{
+        box(2.6,1,2.6,shrubM,cx+cn[0]*(iw/2-1.6),0.5,cz+cn[1]*(idp/2-1.6),0,worldGroup,false); });
+    }
+  }
+}
+/* ================= v10: 北の町・峠の茶屋・東ビーチ ================= */
+function buildNewTowns(){
+  cityTextures();
+  /* 北の町: メイン通りの商店（低い店並み） */
+  addBuilding(-30,-1579,17,13,8.6,1,"shop");
+  addBuilding(150,-1579,17,13,8.6,1,"shop");
+  addBuilding(95,-1541,17,13,8.6,0,"shop");
+  /* 道の駅 きたまち（売店＋駐車場） */
+  const dkM=new THREE.MeshLambertMaterial({map:facadeTexture("#a89a7c","#3a4a55",.25,2,8).map});
+  box(26,7,11,dkM,215,3.5,-1612,0); colliders.push({x:215,z:-1612,hw:13.5,hd:6});
+  const dkSign=new THREE.Mesh(new THREE.PlaneGeometry(13,2.2),
+    new THREE.MeshBasicMaterial({map:signTexture("道の駅 きたまち","#2e7d4f","#ffffff"),side:THREE.DoubleSide}));
+  dkSign.position.set(215,6.4,-1606.2); worldGroup.add(dkSign);
+  for(let k=0;k<4;k++){ const cm=makeCarMesh(pick(["kei","hatch","sedan","suv"]),pick(NPC_COLS));
+    cm.position.set(196+k*10,groundH(196+k*10,-1592),-1592); cm.rotation.y=Math.PI; worldGroup.add(cm);
+    colliders.push({x:196+k*10,z:-1592,hw:1.15,hd:2.5}); }
+  /* 峠の茶屋（頂上ドームの肩に建つ小さな茶屋） */
+  const chM=new THREE.MeshLambertMaterial({map:pick(WALL_TEXS)});
+  const chY=groundH(45,-1145);
+  box(11,4.2,7,chM,45,chY+2.1,-1145,0.35); colliders.push({x:45,z:-1145,hw:6,hd:4.2});
+  const chSign=new THREE.Mesh(new THREE.PlaneGeometry(7.5,1.6),
+    new THREE.MeshBasicMaterial({map:signTexture("峠の茶屋","#8a5a2e","#ffffff"),side:THREE.DoubleSide}));
+  chSign.position.set(45,chY+5.4,-1140.6); chSign.rotation.y=0.35; worldGroup.add(chSign);
+  /* 東ビーチ: 海沿いのホテルと土産物屋、ヤシ並木 */
+  addBuilding(1862,445,17,14,28,2,"glass");
+  addBuilding(1745,600,16,13,20,2,"apt");
+  addBuilding(1795,470,15,12,8.6,3,"shop");
+  addBuilding(1575,648,15,12,8.6,3,"shop");
+  plantTrees([[1912,362,1.2],[1892,432,1.05],[1847,502,1.25],[1782,572,1.0],[1692,627,1.15],
+    [1880,392,1.0],[1820,545,0.95],[1735,612,1.05]],"beach");
+  /* 案内看板 */
+  signBoard(1352,-56,Math.PI/2,"メトロシティ →","#1a6fc4","#ffffff",9);
+  signBoard(64,-1446,0,"きたまち","#2e7d4f","#ffffff",7);
+  signBoard(84,-1150,0.7,"北の峠","#37424e","#ffffff",6);
+  signBoard(1892,322,0,"東ビーチ","#2ea8a0","#ffffff",8);
+  signBoard(-382,-1650,2.4,"北の展望台","#6a4a8a","#ffffff",6);
+}
 function buildFillAreas(){
   /* 北ストリート: 大型ホームセンター＋家並み＋駐車場 */
   addBuilding(300,-192,36,17,10.5,1,"shop");
@@ -2405,7 +2601,8 @@ function buildFillWorld(){
   function distToRiver(x,z){ let d=1e9;
     for(let i=1;i<RIVER.length;i++){ const dd=segDist(x,z,RIVER[i-1][0],RIVER[i-1][1],RIVER[i][0],RIVER[i][1]); if(dd<d)d=dd; }
     return d; }
-  const built=[[30,-230,770,370],[30,570,810,800],[910,-130,1190,370],[20,0,170,370],[-920,-60,-620,280]];
+  const built=[[30,-230,770,370],[30,570,810,800],[910,-130,1190,370],[20,0,170,370],[-920,-60,-620,280],
+    [1330,-330,1830,290],[-220,-1760,340,-1380],[1500,280,1960,720]];
   function clearSpot(x,z,margin){
     if(!inIsland(x,z)) return false;
     if(Math.hypot(x,z)>islandR(Math.atan2(z,x))-26) return false;
@@ -2419,12 +2616,13 @@ function buildFillWorld(){
   const M=new THREE.Matrix4(),Q=new THREE.Quaternion(),E=new THREE.Euler(),V=new THREE.Vector3(),Sv=new THREE.Vector3();
   /* 森 */
   const forest=[];
-  for(let i=0;i<12000&&forest.length<3400;i++){ const x=rand(-1180,1180),z=rand(-1180,1180);
+  for(let i=0;i<21000&&forest.length<5000;i++){ const x=rand(-1400,2200),z=rand(-2200,1250);
     if(clearSpot(x,z,13)) forest.push([x,z,rand(.9,1.8)]); }
   plantTrees(forest,"wild");
   /* v8: 平原の点在林（各平原に小さな林の塊を置き、視界の先まで緑をつなぐ） */
   const copse=[];
-  [[520,545],[905,580],[700,-560],[880,-415],[-950,330],[-300,835],[1085,395],[-1010,505]].forEach(c=>{
+  [[520,545],[905,580],[700,-560],[880,-415],[-950,330],[-300,835],[1085,395],[-1010,505],
+   [1150,-520],[1250,430],[-480,-1520],[720,-1620],[1500,-1250]].forEach(c=>{
     const n=randi(24,38);
     for(let i=0;i<n;i++){ const a=rand(0,TAU), rr=rand(5,38);
       const x=c[0]+Math.cos(a)*rr, z=c[1]+Math.sin(a)*rr;
@@ -2432,7 +2630,7 @@ function buildFillWorld(){
   plantTrees(copse,"wild");
   /* 茂み */
   const bush=[];
-  for(let i=0;i<3600&&bush.length<1250;i++){ const x=rand(-1180,1180),z=rand(-1180,1180);
+  for(let i=0;i<7000&&bush.length<1900;i++){ const x=rand(-1400,2200),z=rand(-2200,1250);
     if(clearSpot(x,z,10)) bush.push([x,z,rand(.7,1.6)]); }
   const bi=new THREE.InstancedMesh(new THREE.SphereGeometry(1.05,7,6),
     new THREE.MeshLambertMaterial({color:0xffffff}),bush.length);
@@ -2444,7 +2642,7 @@ function buildFillWorld(){
   bi.castShadow=true; worldGroup.add(bi);
   /* 岩 */
   const rocks=[];
-  for(let i=0;i<1400&&rocks.length<360;i++){ const x=rand(-1180,1180),z=rand(-1180,1180);
+  for(let i=0;i<2400&&rocks.length<520;i++){ const x=rand(-1400,2200),z=rand(-2200,1250);
     if(clearSpot(x,z,10)) rocks.push([x,z,rand(.5,1.7)]); }
   const ri2=new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1,0),
     new THREE.MeshStandardMaterial({color:0x8a8d90,roughness:.95}),rocks.length);
@@ -2465,7 +2663,7 @@ function buildFillWorld(){
     {geo:new THREE.PlaneGeometry(0.8,0.5),y:0.25,ry:Math.PI/4},
   ]);
   const tufts=[];
-  for(let i=0;i<6800&&tufts.length<3600;i++){ const x=rand(-1180,1180),z=rand(-1180,1180);
+  for(let i=0;i<11500&&tufts.length<5400;i++){ const x=rand(-1400,2200),z=rand(-2200,1250);
     if(clearSpot(x,z,7)) tufts.push([x,z,rand(.7,1.7)]); }
   const tui=new THREE.InstancedMesh(tuftGeo,
     new THREE.MeshLambertMaterial({map:tuftTex,alphaTest:.38,side:THREE.DoubleSide}),tufts.length);
@@ -3063,7 +3261,7 @@ function updatePlayer(dt){
   player.x=nx; player.z=nz;
   player.distTotal+=Math.hypot(player.x-before.x,player.z-before.z);
   if(hasFuel&&(input.gas||Math.abs(player.speed)>1)) {
-    S.fuel[player.carId]=Math.max(0, fuel - Math.abs(player.speed)*spec.use*dt*0.14 - (input.gas?spec.use*dt*0.1:0));
+    S.fuel[player.carId]=Math.max(0, fuel - Math.abs(player.speed)*spec.use*dt*0.115 - (input.gas?spec.use*dt*0.1:0));
   }
   if(!inIsland(player.x,player.z)){
     toast("🌊 海に落ちた！ 近くの道路に戻ります",2400);
@@ -3736,11 +3934,15 @@ function switchCar(id){ S.car=id;
   setPlayerCar(id); saveGame(); toast(CARS[id].name+" に乗り換えました"); }
 /* ================= ミニマップ ================= */
 const mm=$("minimap").getContext("2d");
+let mmFull=false; // v10: ミニマップ全体図モード（タップで切替）
+$("minimap").addEventListener("click",()=>{ mmFull=!mmFull; });
 function drawMinimap(){
-  const W=296, cx=W/2, cy=W/2, scale=0.16; // 1m=0.16px → 約±925m表示
+  const W=296, cx=W/2, cy=W/2;
+  const scale= mmFull? 0.066 : 0.16; // 周辺図: 約±925m / 全体図: 島全体（約±2240m）
+  const ox= mmFull? 400 : player.x, oz= mmFull? -490 : player.z;
   mm.fillStyle="#0d1a14"; mm.fillRect(0,0,W,W);
   mm.save(); mm.translate(cx,cy);
-  const X=x=>(x-player.x)*scale, Z=z=>(z-player.z)*scale;
+  const X=x=>(x-ox)*scale, Z=z=>(z-oz)*scale;
   // 島
   mm.fillStyle="#3d6034"; mm.beginPath();
   for(let i=0;i<=60;i++){ const th=i/60*TAU, r=islandR(th);
@@ -3766,12 +3968,15 @@ function drawMinimap(){
   // 相手プレイヤー
   if(remote.mesh){ mm.fillStyle="#ff7ad9"; mm.beginPath(); mm.arc(X(remote.x),Z(remote.z),4,0,TAU); mm.fill(); }
   mm.restore();
-  // 自車（中央・向き）※マップは北(-z)が上・東(+x)が右で、方位は sin/cos 式なので回転は π-方位（旧: ang そのままで真逆を向いていた）
+  // 自車（向き）※マップは北(-z)が上・東(+x)が右で、方位は sin/cos 式なので回転は π-方位（旧: ang そのままで真逆を向いていた）
   const facing=player.onFoot?player.walkAng:player.ang;
-  mm.save(); mm.translate(cx,cy); mm.rotate(Math.PI-facing);
+  mm.save(); mm.translate(cx+X(player.x),cy+Z(player.z)); mm.rotate(Math.PI-facing);
   mm.fillStyle="#ffb340"; mm.beginPath(); mm.moveTo(0,-7); mm.lineTo(4.6,5); mm.lineTo(-4.6,5); mm.closePath(); mm.fill();
   mm.restore();
   mm.fillStyle="rgba(255,255,255,.75)"; mm.font="bold 12px sans-serif"; mm.fillText("N ↑",8,16);
+  if(mmFull){ mm.fillStyle="rgba(255,255,255,.85)"; mm.font="bold 11px sans-serif";
+    mm.fillText("全体図",8,32); mm.fillText("メトロ",204,168); mm.fillText("北の町",102,70);
+    mm.fillText("市街地",122,196); mm.fillText("港町",126,240); mm.fillText("東ビーチ",212,208); }
 }
 /* ================= オンライン（PeerJS） ================= */
 const online={ peer:null, conn:null, room:null, isHost:false, state:"未接続", logLines:[], seq:0, verWarned:false };
@@ -3957,6 +4162,10 @@ function hudTick(){
   const wxI=weather==="sunny"?"☀":(weather==="cloudy"?"☁":"🌧");
   const areaName=(()=>{ if(Math.hypot(player.x-250,player.z+815)<180) return "高台住宅地";
     if(player.x>-70&&player.x<115&&player.z>415&&player.z<625) return "西裏町";
+    if(player.x>=1300&&player.z>=-360&&player.z<=260) return "メトロシティ";
+    if(player.x>=1500&&player.z>260) return "東ビーチ";
+    if(player.z<=-1380) return "北の町";
+    if(player.z<-900&&player.x<450) return "北の峠";
     if(player.z>580) return "港町"; if(player.x<-160) return "田舎・集落";
     if(player.z<-200) return "高速道路"; if(player.x>930) return "東ニュータウン";
     if(player.x>760) return "東エリア"; if(player.onFoot) return "徒歩"; return "市街地"; })();
