@@ -123,7 +123,7 @@
   </div>
   <div id="hudTopRight">
     <canvas id="minimap" width="296" height="296"></canvas>
-    <div class="chip" id="verChip">Drivin' hoppin' prak ・ バージョン 8</div>
+    <div class="chip" id="verChip">Drivin' hoppin' prak ・ バージョン 9</div>
   </div>
   <button id="menuBtn">☰ メニュー</button>
   <div class="chip" id="banner"></div>
@@ -147,7 +147,7 @@
 <div class="screen on" id="titleScreen">
   <div class="card" id="titleCard">
     <div id="gameTitle">Drivin' hoppin' prak</div>
-    <div class="subtitle">島の街を生きるドライブ生活 ― 家・仕事・買い物・相棒とのドライブ<br>バージョン 8</div>
+    <div class="subtitle">島の街を生きるドライブ生活 ― 家・仕事・買い物・相棒とのドライブ<br>バージョン 9</div>
     <div class="row" style="justify-content:center; margin-bottom:10px;">
       <input id="nameInput" placeholder="ドライバー名" maxlength="10" style="width:170px; text-align:center;" />
     </div>
@@ -210,7 +210,7 @@
 <script>
 "use strict";
 /* =====================================================================
-   Drivin' hoppin' prak  バージョン 8
+   Drivin' hoppin' prak  バージョン 9
    島1枚: 大都市(高速+ジャンクション) / 田舎(田畑・川・橋) / 港町
    v4: 本格地形（丘・谷・高台住宅地・橋・切通し）/ 縁石・側溝・擁壁で境目を明示
        西裏町（老朽化した路地地区）/ 喫煙所と路上喫煙・パトカー検問の生活場面
@@ -218,7 +218,7 @@
    v8: 運転中は自動追従カメラ（徒歩は手動のまま）/ 白いピラミッド山を廃止し
        自然な稜線の山並みに作り替え / 平原を田畑・林・集落で埋めて殺風景を解消
    ===================================================================== */
-const VERSION = "8";
+const VERSION = "9";
 const SAVE_KEY = "dhp_save_v1", SAVE_BAK = "dhp_save_v1_backup";
 const $ = id => document.getElementById(id);
 const clamp=(v,a,b)=>v<a?a:(v>b?b:v);
@@ -472,6 +472,9 @@ const FIELDS=[
   [620,470,120,85,0x8fbf5a],[765,500,105,78,0xc9a86a],[1025,480,110,80,0x7fae4c],[945,525,90,70,0xd8b878],
   [740,-470,120,85,0x9cbf62],[872,-478,100,75,0x7fae4c],[-930,430,110,80,0xa8c46a],[-330,760,110,80,0x8fbf5a],
   [-160,-400,110,75,0xc9a86a],[655,590,105,72,0x9cbf62],
+  /* v9: 密度底上げの追加区画（中央農地の南・東の野・北の野・西の海岸段丘・南西・北の街道脇・東の野） */
+  [150,650,110,75,0x9cbf62],[760,365,105,78,0xc9a86a],[300,-590,100,70,0x8fbf5a],[-880,520,100,75,0x7fae4c],
+  [-620,760,105,78,0xa8c46a],[-90,-360,105,75,0x9cbf62],[760,250,100,75,0xd8b878],
 ];
 /* 目的地プール（タクシー/配送） */
 const PLACES=[
@@ -1292,12 +1295,12 @@ function addBuilding(x,z,w,d,h,face,type){
   }
 }
 function fillEdge(a0,a1,fixed,side,downtown){
-  let cur=a0+rand(0,0.6);
-  while(cur<a1-11){
-    const w=rand(12.5, downtown?26:20);
+  let cur=a0+rand(0,0.25);
+  while(cur<a1-8){
+    const w=rand(13.5, downtown?27:21.5);
     if(cur+w>a1) break;
     const dep=rand(12, downtown?23:17);
-    const c=cur+w/2; cur+=w+rand(0.15,0.8);
+    const c=cur+w/2; cur+=w+rand(0.05,0.35);
     let type,h; const r=Math.random();
     if(downtown){ type=r<.58?"glass":"office"; h=type==="glass"?rand(38,96):rand(24,56); }
     else if(r<.4){ type="shop"; h=rand(7.5,10.5); }
@@ -1338,19 +1341,20 @@ function buildCity(){
     const iw=x1-x0-40, idp=z1-z0-40;
     if(iw>16&&idp>16){
       const lot=box(iw,0.14,idp,lotMat,cx,0.1,cz,0,worldGroup,false); lot.receiveShadow=true;
-      for(let pk=0;pk<7;pk++) PARK_SPOTS.push({x:cx+rand(-iw/2+3,iw/2-3), z:cz+rand(-idp/2+3,idp/2-3),
+      for(let pk=0;pk<12;pk++) PARK_SPOTS.push({x:cx+rand(-iw/2+3,iw/2-3), z:cz+rand(-idp/2+3,idp/2-3),
         ang:pick([0,Math.PI/2,-Math.PI/2,Math.PI])});
       // 裏手の小屋・倉庫・プレハブ
       const shedM=new THREE.MeshLambertMaterial({color:pick([0x9aa0a4,0x8a7a5f,0x707880,0xa89880])});
-      const nShed=randi(1,3);
+      const nShed=randi(2,4);
       for(let sh=0;sh<nShed;sh++){
         const sw=rand(3.5,6), sdep=rand(3,4.5), shx=cx+pick([-1,1])*(iw/2-sw/2-0.5), shz=cz+pick([-1,1])*(idp/2-sdep/2-0.5);
         box(sw,rand(2.4,3.4),sdep,shedM,shx,1.4,shz,0,worldGroup,false);
         colliders.push({x:shx,z:shz,hw:sw/2+.3,hd:sdep/2+.3});
       }
-      // 区画の隅の植栽
-      box(2.6,1,2.6,new THREE.MeshLambertMaterial({color:0x4e7d3a}),
-        cx-iw/2+1.6,0.5,cz-idp/2+1.6,0,worldGroup,false);
+      // 区画の四隅の植栽（v9: 隅ごとに低木と花の色点）
+      const shrubM=new THREE.MeshLambertMaterial({color:0x4e7d3a});
+      [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(cn=>{
+        box(2.6,1,2.6,shrubM,cx+cn[0]*(iw/2-1.6),0.5,cz+cn[1]*(idp/2-1.6),0,worldGroup,false); });
     }
   }
   /* 駅 */
@@ -1447,7 +1451,7 @@ function addHouse(x,z,ry,big){
 }
 function buildHouses(){
   const spots=[];
-  for(let z=30;z<=332;z+=30){ spots.push([36,z,Math.PI/2]); spots.push([86,z+13,-Math.PI/2]); }
+  for(let z=30;z<=332;z+=24){ spots.push([36,z,Math.PI/2]); spots.push([86,z+13,-Math.PI/2]); }
   spots.push([118,44,0],[150,96,Math.PI],[122,238,0],[150,300,Math.PI],[196,330,Math.PI],[250,334,Math.PI],[310,332,Math.PI]);
   spots.forEach(s=>{ if(Math.abs(s[0]-HOME.x)<17&&Math.abs(s[1]-HOME.z)<17) return;
     addHouse(s[0],s[1],s[2]); });
@@ -1643,7 +1647,7 @@ function buildPort(){
   const contGeo=new THREE.BoxGeometry(6.1,2.6,2.4);
   const contMats=contCols.map(c=>new THREE.MeshLambertMaterial({color:c}));
   const contSpots=[];
-  for(let i=0;i<130;i++){ const zone=pick([[350,712],[420,716],[560,690],[240,690]]);
+  for(let i=0;i<230;i++){ const zone=pick([[350,712],[420,716],[560,690],[240,690]]);
     contSpots.push([zone[0]+rand(-34,34), 1.3+ (Math.random()<.4?2.6:0) + (Math.random()<.15?2.6:0), zone[1]+rand(-12,12), randi(0,1)*Math.PI/2]); }
   const inst=new THREE.InstancedMesh(contGeo,new THREE.MeshLambertMaterial({color:0xffffff}),contSpots.length);
   const M=new THREE.Matrix4(),Q=new THREE.Quaternion(),E=new THREE.Euler(),V=new THREE.Vector3(),Sv=new THREE.Vector3(1,1,1);
@@ -1653,7 +1657,7 @@ function buildPort(){
   inst.castShadow=true; worldGroup.add(inst);
   /* クレーン */
   const craneMat=new THREE.MeshLambertMaterial({color:0xd86a20});
-  [[300,742],[520,742]].forEach(cp=>{
+  [[300,742],[410,742],[520,742]].forEach(cp=>{
     box(2.4,26,2.4,craneMat,cp[0]-9,13,cp[1]); box(2.4,26,2.4,craneMat,cp[0]+9,13,cp[1]);
     box(30,2.6,3,craneMat,cp[0],26,cp[1]); box(20,2,2,craneMat,cp[0]-4,23.4,cp[1]-8,0.5);
     colliders.push({x:cp[0],z:cp[1],hw:11,hd:3});
@@ -1800,7 +1804,7 @@ let cloudGroup=null, streetLampHeads=null, lampGlowPts=null;
 function buildNature(){
   /* 木（v6: 樹種別シルエット） */
   const treePts=[];
-  for(let i=0;i<420;i++){ const x=rand(-1150,1150),z=rand(-1150,1150);
+  for(let i=0;i<900;i++){ const x=rand(-1150,1150),z=rand(-1150,1150);
     if(!inIsland(x,z)) continue;
     if(Math.abs(x)<760&&z>-160&&z<420&&x>60) continue; // 市街地は公園のみ
     let onRoad=false;
@@ -1811,7 +1815,7 @@ function buildNature(){
   }
   plantTrees(treePts,"wild");
   const parkPts=[];
-  for(let i=0;i<26;i++) parkPts.push([462+rand(-34,34),102+rand(-34,34),rand(.8,1.3)]); // 公園の木
+  for(let i=0;i<40;i++) parkPts.push([462+rand(-34,34),102+rand(-34,34),rand(.8,1.3)]); // 公園の木
   plantTrees(parkPts,"park");
   const M=new THREE.Matrix4(),Q=new THREE.Quaternion(),V=new THREE.Vector3(),Sv=new THREE.Vector3();
   /* 山（v8: 白いピラミッドを廃止し、稜線の連なる自然な山並みに作り替え）
@@ -1912,10 +1916,10 @@ function buildPortExtra(){
   // 整列したコンテナ段積み
   const contCols=[0xc23b2e,0x2e6fc2,0x3f9e4d,0xe08a2e,0x7a4fc2,0x2ea8a0,0xb8bcc0];
   const rows=[];
-  for(let rx=0;rx<7;rx++) for(let rz=0;rz<2;rz++) for(let st=0;st<3;st++){
-    if(Math.random()<.22) continue;
+  for(let rx=0;rx<9;rx++) for(let rz=0;rz<2;rz++) for(let st=0;st<3;st++){
+    if(Math.random()<.10) continue;
     rows.push([478+rx*13.5, 1.3+st*2.6, 700+rz*7.5, 0]);
-    if(st<2&&Math.random()<.5) rows.push([478+rx*13.5, 1.3+st*2.6, 722+rz*7.5, 0]);
+    if(st<2&&Math.random()<.68) rows.push([478+rx*13.5, 1.3+st*2.6, 722+rz*7.5, 0]);
   }
   const inst=new THREE.InstancedMesh(new THREE.BoxGeometry(12.2,2.6,2.9),
     new THREE.MeshLambertMaterial({color:0xffffff}),rows.length);
@@ -1924,7 +1928,7 @@ function buildPortExtra(){
     inst.setMatrixAt(i,M); inst.setColorAt(i,new THREE.Color(pick(contCols))); });
   if(inst.instanceColor) inst.instanceColor.needsUpdate=true;
   inst.castShadow=true; worldGroup.add(inst);
-  colliders.push({x:520,z:704,hw:52,hd:10}); colliders.push({x:520,z:726,hw:52,hd:8});
+  colliders.push({x:520,z:704,hw:68,hd:10}); colliders.push({x:520,z:726,hw:68,hd:8});
   // 高い照明ポール
   const poleM=new THREE.MeshLambertMaterial({color:0x6a7076});
   [[180,690],[330,736],[470,668],[600,736],[720,700]].forEach(pp=>{
@@ -1932,8 +1936,27 @@ function buildPortExtra(){
     p.position.set(pp[0],7.5,pp[1]); p.castShadow=true; worldGroup.add(p);
     box(2.6,0.5,1.1,new THREE.MeshLambertMaterial({color:0x3a3f45}),pp[0],15,pp[1],0,worldGroup,false);
   });
+  // v9: 停泊する小型漁船と航路ブイ
+  const boatHullM=new THREE.MeshLambertMaterial({color:0xe8e4da});
+  const boatCabM=new THREE.MeshLambertMaterial({color:0x37424e});
+  [[205,824,.2],[372,830,-.25],[648,826,.15],[742,792,.7]].forEach(bt=>{
+    const bg=new THREE.Group(); bg.position.set(bt[0],0,bt[1]); bg.rotation.y=bt[2];
+    const hull=new THREE.Mesh(new THREE.BoxGeometry(10,1.8,3.4),boatHullM); hull.position.y=0.1; hull.castShadow=true; bg.add(hull);
+    const cab=new THREE.Mesh(new THREE.BoxGeometry(2.6,1.7,2.2),boatCabM); cab.position.set(-1.6,1.6,0); cab.castShadow=true; bg.add(cab);
+    const mast=new THREE.Mesh(new THREE.CylinderGeometry(.06,.06,4.6,5),boatCabM); mast.position.set(2.4,3.1,0); bg.add(mast);
+    const hold=new THREE.Mesh(new THREE.BoxGeometry(3.4,.5,2.6),new THREE.MeshLambertMaterial({color:pick(contCols)}));
+    hold.position.set(2.2,1.15,0); bg.add(hold);
+    worldGroup.add(bg); });
+  const buoyI=new THREE.InstancedMesh(new THREE.CylinderGeometry(.55,.75,1.6,8),
+    new THREE.MeshLambertMaterial({color:0xffffff}),6);
+  { const BM2=new THREE.Matrix4(),BV2=new THREE.Vector3(),BS2=new THREE.Vector3(1,1,1),BQ2=new THREE.Quaternion();
+    [[150,812],[250,842],[455,838],[590,842],[705,818],[790,760]].forEach((bp,i)=>{
+      BV2.set(bp[0],0.1,bp[1]); BM2.compose(BV2,BQ2,BS2); buoyI.setMatrixAt(i,BM2);
+      buoyI.setColorAt(i,new THREE.Color(i%2?0xe8e8e8:0xc23b2e)); });
+    if(buoyI.instanceColor) buoyI.instanceColor.needsUpdate=true; }
+  worldGroup.add(buoyI);
   // 停まっている港湾トラック
-  [[300,690,0.2],[560,664,-0.15],[150,700,1.65]].forEach(tp=>{
+  [[300,690,0.2],[560,664,-0.15],[150,700,1.65],[390,724,1.57],[680,724,-1.57]].forEach(tp=>{
     const tm=makeCarMesh("truck",pick([0xe8e8e8,0x3f8fe0,0xe08a2e]));
     tm.position.set(tp[0],0,tp[1]); tm.rotation.y=tp[2]; worldGroup.add(tm);
     colliders.push({x:tp[0],z:tp[1],hw:2.6,hd:2.6});
@@ -1957,17 +1980,27 @@ function buildRural(){
   [1,4,9].forEach(fi=>{ const f=FIELDS[fi]; if(!f) return;
     const p=new THREE.Mesh(new THREE.PlaneGeometry(f[2]-1.5,f[3]-1.5),paddyM);
     p.rotation.x=-Math.PI/2; p.position.set(f[0],groundH(f[0],f[1])+0.07,f[1]); p.receiveShadow=true; worldGroup.add(p); });
+  // v9: 干し草ロール（収穫後の田畑に残る俵。インスタンシング）
+  const bales=[];
+  FIELDS.forEach(f=>{ const nB=randi(2,5);
+    for(let k=0;k<nB;k++) bales.push([f[0]+rand(-f[2]/2+7,f[2]/2-7), f[1]+rand(-f[3]/2+7,f[3]/2-7), rand(0,TAU)]); });
+  if(bales.length){ const baleI=new THREE.InstancedMesh(new THREE.CylinderGeometry(.85,.85,1.15,10),
+      new THREE.MeshLambertMaterial({color:0xd8bd7a}),bales.length);
+    const BM=new THREE.Matrix4(),BQ=new THREE.Quaternion(),BE=new THREE.Euler(),BV=new THREE.Vector3(),BSv=new THREE.Vector3(1,1,1);
+    bales.forEach((t,i)=>{ BE.set(0,t[2],Math.PI/2); BQ.setFromEuler(BE);
+      BV.set(t[0],groundH(t[0],t[1])+0.85,t[1]); BM.compose(BV,BQ,BSv); baleI.setMatrixAt(i,BM); });
+    baleI.castShadow=true; worldGroup.add(baleI); }
   // 防風林（田畑の脇の木列: 針葉樹と広葉樹の混植）
   const pts=[];
-  FIELDS.forEach(f=>{ const n=Math.floor(f[2]/16);
-    for(let k=0;k<n;k++) if(Math.random()<.7) pts.push([f[0]-f[2]/2+8+k*16, f[1]-f[3]/2-4, rand(.9,1.4)]); });
+  FIELDS.forEach(f=>{ const n=Math.floor(f[2]/11);
+    for(let k=0;k<n;k++) if(Math.random()<.85) pts.push([f[0]-f[2]/2+6+k*11, f[1]-f[3]/2-4, rand(.9,1.4)]); });
   plantTrees(pts,"windbreak");
 }
 /* 街路の密度（街路樹・駐車車両・自販機・ガードレール・バス停） */
 function buildCityDetails(){
   /* 街路樹 */
   const treePts=[];
-  EDGES.forEach(e=>{ if(e.type!=="city") return; const L=edgeLen(e), n=Math.floor(L/26);
+  EDGES.forEach(e=>{ if(e.type!=="city") return; const L=edgeLen(e), n=Math.floor(L/18);
     for(let i=0;i<n;i++){ const p=edgePoint(e,(i+0.5)/n);
       const side=((i+e.id)%2===0)?1:-1, off=(e.w/2+2.7)*side;
       treePts.push([p.x+p.dz*off, p.z-p.dx*off, rand(.85,1.25)]); } });
@@ -1975,8 +2008,8 @@ function buildCityDetails(){
   const M=new THREE.Matrix4(),Q=new THREE.Quaternion(),V=new THREE.Vector3(),Sv=new THREE.Vector3();
   /* 駐車車両（路肩・駐車場・駅前・ディーラー） */
   const spots=PARK_SPOTS.slice();
-  EDGES.forEach(e=>{ if(e.type!=="city") return; const L=edgeLen(e), n=Math.floor(L/38);
-    for(let i=0;i<n;i++){ if(Math.random()<.45) continue;
+  EDGES.forEach(e=>{ if(e.type!=="city") return; const L=edgeLen(e), n=Math.floor(L/27);
+    for(let i=0;i<n;i++){ if(Math.random()<.28) continue;
       const p=edgePoint(e,(i+0.5)/n); const side=(i%2===0)?1:-1, off=(e.w/2-1.5)*side;
       spots.push({x:p.x+p.dz*off, z:p.z-p.dx*off, ang:Math.atan2(p.dx*side,p.dz*side)}); } });
   for(let k=0;k<6;k++) spots.push({x:556+k*17, z:-33, ang:0});
@@ -1990,7 +2023,7 @@ function buildCityDetails(){
   /* 自販機 */
   const vendCols=[0xc23b2e,0x1a6fc4,0xe8e8e8,0x2e7d4f];
   const vendPts=[];
-  EDGES.forEach(e=>{ if(e.type!=="city") return; const L=edgeLen(e), n=Math.floor(L/95);
+  EDGES.forEach(e=>{ if(e.type!=="city") return; const L=edgeLen(e), n=Math.floor(L/58);
     for(let i=0;i<n;i++){ const p=edgePoint(e,(i+0.7)/Math.max(n,1));
       const off=(e.w/2+2.1)*((i%2)?1:-1);
       vendPts.push({x:p.x+p.dz*off, z:p.z-p.dx*off, ang:Math.atan2(p.dx,p.dz)}); } });
@@ -2002,7 +2035,7 @@ function buildCityDetails(){
   if(vi.instanceColor) vi.instanceColor.needsUpdate=true;
   vi.castShadow=true; worldGroup.add(vi);
   /* バス停 */
-  [[306,44,0],[546,196,Math.PI]].forEach(bs=>{
+  [[306,44,0],[546,196,Math.PI],[196,180,Math.PI],[660,44,0],[1047,92,0],[-762,116,0.4],[420,548,Math.PI]].forEach(bs=>{
     const g=new THREE.Group(); g.position.set(bs[0],0,bs[1]); g.rotation.y=bs[2];
     const pole=new THREE.Mesh(new THREE.CylinderGeometry(.06,.06,2.6,6),
       new THREE.MeshLambertMaterial({color:0x555a60})); pole.position.y=1.3; g.add(pole);
@@ -2015,7 +2048,9 @@ function buildCityDetails(){
   });
   /* 高速ガードレール */
   const railSegs=[];
-  EDGES.forEach(e=>{ if(e.type!=="hwy") return; const L=edgeLen(e), n=Math.floor(L/8);
+  EDGES.forEach(e=>{ const midR=edgePoint(e,0.5);
+    const ruralRail=e.type==="rural"&&(midR.x<-430||midR.z<-430||midR.z>740||Math.abs(midR.x-880)<40);
+    if(e.type!=="hwy"&&!ruralRail) return; const L=edgeLen(e), n=Math.floor(L/8);
     for(let i=0;i<n;i++){ const p=edgePoint(e,(i+0.5)/n);
       [1,-1].forEach(sd=>{ const off=(e.w/2+1.15)*sd;
         railSegs.push({x:p.x+p.dz*off, z:p.z-p.dx*off, ang:Math.atan2(p.dx,p.dz)}); }); } });
@@ -2030,11 +2065,11 @@ function buildCityDetails(){
 function buildSuburb(){
   const gsPos={x:1047,z:-68};
   EDGES.forEach(e=>{ if(!e.sub) return; const L=edgeLen(e);
-    const n=Math.max(2,Math.floor(L/27));
+    const n=Math.max(2,Math.floor(L/21));
     for(let i=0;i<n;i++){ const p=edgePoint(e,(i+0.5)/n);
       [1,-1].forEach(sd=>{ const nx=p.dz*sd, nz=-p.dx*sd;
         // 通り沿い（1列目）と区画内側（2列目）で街区を埋める
-        [[13.5,0.16],[31,0.42]].forEach(ring=>{
+        [[13,0.05],[24,0.18],[38,0.34]].forEach(ring=>{
           if(Math.random()<ring[1]) return;
           const hx=p.x+nx*ring[0], hz=p.z+nz*ring[0];
           if(Math.hypot(hx-gsPos.x,hz-gsPos.z)<20) return;
@@ -2073,7 +2108,7 @@ function buildLifeDetails(){
   const crossM=new THREE.MeshLambertMaterial({color:0x3a342c});
   const polePts=[], wirePos=[];
   EDGES.forEach(e=>{ if(e.type==="hwy") return;
-    const L=edgeLen(e), n=Math.max(1,Math.floor(L/36));
+    const L=edgeLen(e), n=Math.max(1,Math.floor(L/28));
     const sd=(e.id%2===0)?1:-1, off=e.w/2+(e.type==="city"?2.35:3.1);
     let prev=null;
     for(let i=0;i<n;i++){ const p=edgePoint(e,(i+0.5)/n);
@@ -2097,12 +2132,12 @@ function buildLifeDetails(){
   worldGroup.add(new THREE.LineSegments(wg,new THREE.LineBasicMaterial({color:0x101216,transparent:true,opacity:.85})));
   /* ---- ポイ捨てゴミ（空き缶・紙くず・ペットボトル） ---- */
   const litterPos=[];
-  EDGES.forEach(e=>{ if(e.type==="hwy") return; const L=edgeLen(e), n=Math.floor(L/22);
-    for(let i=0;i<n;i++){ if(Math.random()<.45) continue; const p=edgePoint(e,Math.random());
+  EDGES.forEach(e=>{ if(e.type==="hwy") return; const L=edgeLen(e), n=Math.floor(L/14);
+    for(let i=0;i<n;i++){ if(Math.random()<.30) continue; const p=edgePoint(e,Math.random());
       const sd=Math.random()<.5?1:-1, off=e.w/2+rand(0.7,1.7);
       litterPos.push([p.x+p.dz*off*sd, p.z-p.dx*off*sd]); } });
   [[600,-58],[480,120],[1047,140],[420,690],[96,180],[352,640]].forEach(cn=>{
-    for(let i=0;i<14;i++) litterPos.push([cn[0]+rand(-17,17), cn[1]+rand(-15,15)]); });
+    for(let i=0;i<24;i++) litterPos.push([cn[0]+rand(-17,17), cn[1]+rand(-15,15)]); });
   const li2=new THREE.InstancedMesh(new THREE.BoxGeometry(.17,.11,.17),
     new THREE.MeshLambertMaterial({color:0xffffff}),litterPos.length);
   const lcols=[0xd8d8d8,0xc23b2e,0x1a6fc4,0xe8e4da,0x7fc97f,0xf7c948,0xb8d8e8];
@@ -2117,7 +2152,7 @@ function buildLifeDetails(){
       p.x+p.dz*rand(-2,2),0.11,p.z-p.dx*rand(-2,2),rand(0,TAU),worldGroup,false); }
   /* ---- ゴミ集積所 ---- */
   const bagM=[0xe8e8e8,0x9aa0a4,0x2c2f33,0x7a9cc2].map(c=>new THREE.MeshLambertMaterial({color:c}));
-  [[58,105],[58,205],[58,305],[-768,72],[1013,110],[1081,172],[352,540],[430,-120]].forEach(gp=>{
+  [[58,105],[58,205],[58,305],[-768,72],[1013,110],[1081,172],[352,540],[430,-120],[196,316],[660,316],[300,-150],[880,300],[1047,230],[-450,470]].forEach(gp=>{
     const nb=randi(3,6);
     for(let i=0;i<nb;i++){ const bag=new THREE.Mesh(new THREE.SphereGeometry(rand(.3,.45),7,6),pick(bagM));
       bag.scale.y=.78; bag.position.set(gp[0]+rand(-.85,.85),.3,gp[1]+rand(-.7,.7));
@@ -2131,7 +2166,7 @@ function buildLifeDetails(){
   /* ---- 郵便ポスト ---- */
   const postM=new THREE.MeshLambertMaterial({color:0xc22e2e});
   const postTopM=new THREE.MeshLambertMaterial({color:0xa82424});
-  [[585,-64],[50,64],[-770,30],[430,545],[1047,100],[306,44],[533,173],[173,44]].forEach(pp=>{
+  [[585,-64],[50,64],[-770,30],[430,545],[1047,100],[306,44],[533,173],[173,44],[196,-150],[420,430],[1105,140],[-610,150],[130,875],[700,640]].forEach(pp=>{
     const g=new THREE.Group(); g.position.set(pp[0],0,pp[1]);
     const bd=new THREE.Mesh(new THREE.BoxGeometry(.58,1.02,.46),postM); bd.position.y=.55; bd.castShadow=true; g.add(bd);
     const tp=new THREE.Mesh(new THREE.CylinderGeometry(.3,.3,.14,10,1,false,0,Math.PI),postTopM);
@@ -2166,7 +2201,8 @@ function buildLifeDetails(){
   }
   const bikeCols=[0xc23b2e,0x3f8fe0,0x2c2f33,0xe8e8e8,0x2e7d4f,0xe08a2e];
   [[578,-57,0.2],[582.5,-57,-0.15],[587,-57,0.1],[44,150,1.62],[84,262,-1.5],[455,90,0.7],[505,150,0,false],
-   [250,655,1.2],[1025,125,0.4],[1065,160,-0.8],[-800,60,0.3],[497,157,0.9,true]].forEach(bp=>{
+   [250,655,1.2],[1025,125,0.4],[1065,160,-0.8],[-800,60,0.3],[497,157,0.9,true],
+   [600,-40,0.3],[600,110,-0.4],[352,700,1.4],[16,-600,0.2],[255,880,-0.3],[990,60,1.5],[1105,210,-1.2]].forEach(bp=>{
     const bk=bicycle(pick(bikeCols),bp[3]);
     bk.position.x=bp[0]; bk.position.z=bp[1]; bk.rotation.y=bp[2];
     if(bp[3]) bk.position.y=0.12;
@@ -2209,7 +2245,8 @@ function buildLifeDetails(){
   const poleM2=new THREE.MeshLambertMaterial({color:0x6a7076});
   [[150,-262,"カラオケ パーク","#7a4fc2",0],[700,-262,"島ホテル＆スパ","#1a6fc4",0],[-450,-268,"レンタカー島","#2e7d4f",0],
    [905,120,"不動産 ハウジング","#c23b2e",Math.PI/2],[905,420,"ネットカフェ 24h","#37424e",Math.PI/2],
-   [250,598,"温泉 島の湯","#b03a5e",Math.PI]].forEach(bb=>{
+   [250,598,"温泉 島の湯","#b03a5e",Math.PI],[-150,598,"農協直売所","#2e7d4f",Math.PI],
+   [-880,300,"海鮮市場","#1a6fc4",Math.PI/2],[560,845,"南岬ドライブイン","#e08a2e",0.6]].forEach(bb=>{
     const g=new THREE.Group(); g.position.set(bb[0],0,bb[1]); g.rotation.y=bb[4];
     [-4.6,4.6].forEach(off=>{ const p=new THREE.Mesh(new THREE.CylinderGeometry(.17,.2,7.6,6),poleM2);
       p.position.set(off,3.8,0); p.castShadow=true; g.add(p); });
@@ -2230,8 +2267,8 @@ function buildLifeDetails(){
   colliders.push({x:598,z:-57,hw:.7,hd:.7});
   /* ---- 雑草（縁石・歩道の隙間から） ---- */
   const weedPos=[];
-  EDGES.forEach(e=>{ if(e.type==="hwy") return; const L=edgeLen(e), n=Math.floor(L/9);
-    for(let i=0;i<n;i++){ if(Math.random()<.55) continue; const p=edgePoint(e,Math.random());
+  EDGES.forEach(e=>{ if(e.type==="hwy") return; const L=edgeLen(e), n=Math.floor(L/6);
+    for(let i=0;i<n;i++){ if(Math.random()<.36) continue; const p=edgePoint(e,Math.random());
       const sd=Math.random()<.5?1:-1, off=e.w/2+rand(1.8,2.6);
       weedPos.push([p.x+p.dz*off*sd, p.z-p.dx*off*sd]); } });
   const wi=new THREE.InstancedMesh(new THREE.ConeGeometry(.13,.42,5),
@@ -2324,8 +2361,8 @@ function buildFillAreas(){
 function buildFillWorld(){
   /* 北の集落（北街道の両側に家並みと店） */
   for(let hx=-396;hx<=396;hx+=36){
-    if(Math.random()>=.18 && Math.abs(hx+70)>28) addHouse(hx+rand(-3,3),-674,Math.PI);
-    if(Math.random()<.78 && Math.abs(hx+18-150)>28) addHouse(hx+18,-608,0);
+    if(Math.random()>=.06 && Math.abs(hx+70)>28) addHouse(hx+rand(-3,3),-674,Math.PI);
+    if(Math.random()<.93 && Math.abs(hx+18-150)>28) addHouse(hx+18,-608,0);
   }
   addBuilding(-70,-680,17,13,8.6,1,"shop");
   addBuilding(150,-604,17,13,8.6,0,"shop");
@@ -2382,20 +2419,20 @@ function buildFillWorld(){
   const M=new THREE.Matrix4(),Q=new THREE.Quaternion(),E=new THREE.Euler(),V=new THREE.Vector3(),Sv=new THREE.Vector3();
   /* 森 */
   const forest=[];
-  for(let i=0;i<8400&&forest.length<2450;i++){ const x=rand(-1180,1180),z=rand(-1180,1180);
+  for(let i=0;i<12000&&forest.length<3400;i++){ const x=rand(-1180,1180),z=rand(-1180,1180);
     if(clearSpot(x,z,13)) forest.push([x,z,rand(.9,1.8)]); }
   plantTrees(forest,"wild");
   /* v8: 平原の点在林（各平原に小さな林の塊を置き、視界の先まで緑をつなぐ） */
   const copse=[];
   [[520,545],[905,580],[700,-560],[880,-415],[-950,330],[-300,835],[1085,395],[-1010,505]].forEach(c=>{
-    const n=randi(16,26);
-    for(let i=0;i<n;i++){ const a=rand(0,TAU), rr=rand(4,32);
+    const n=randi(24,38);
+    for(let i=0;i<n;i++){ const a=rand(0,TAU), rr=rand(5,38);
       const x=c[0]+Math.cos(a)*rr, z=c[1]+Math.sin(a)*rr;
       if(inIsland(x,z)) copse.push([x,z,rand(.85,1.6)]); } });
   plantTrees(copse,"wild");
   /* 茂み */
   const bush=[];
-  for(let i=0;i<2300&&bush.length<820;i++){ const x=rand(-1180,1180),z=rand(-1180,1180);
+  for(let i=0;i<3600&&bush.length<1250;i++){ const x=rand(-1180,1180),z=rand(-1180,1180);
     if(clearSpot(x,z,10)) bush.push([x,z,rand(.7,1.6)]); }
   const bi=new THREE.InstancedMesh(new THREE.SphereGeometry(1.05,7,6),
     new THREE.MeshLambertMaterial({color:0xffffff}),bush.length);
@@ -2407,7 +2444,7 @@ function buildFillWorld(){
   bi.castShadow=true; worldGroup.add(bi);
   /* 岩 */
   const rocks=[];
-  for(let i=0;i<900&&rocks.length<240;i++){ const x=rand(-1180,1180),z=rand(-1180,1180);
+  for(let i=0;i<1400&&rocks.length<360;i++){ const x=rand(-1180,1180),z=rand(-1180,1180);
     if(clearSpot(x,z,10)) rocks.push([x,z,rand(.5,1.7)]); }
   const ri2=new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1,0),
     new THREE.MeshStandardMaterial({color:0x8a8d90,roughness:.95}),rocks.length);
@@ -2428,7 +2465,7 @@ function buildFillWorld(){
     {geo:new THREE.PlaneGeometry(0.8,0.5),y:0.25,ry:Math.PI/4},
   ]);
   const tufts=[];
-  for(let i=0;i<4200&&tufts.length<2350;i++){ const x=rand(-1180,1180),z=rand(-1180,1180);
+  for(let i=0;i<6800&&tufts.length<3600;i++){ const x=rand(-1180,1180),z=rand(-1180,1180);
     if(clearSpot(x,z,7)) tufts.push([x,z,rand(.7,1.7)]); }
   const tui=new THREE.InstancedMesh(tuftGeo,
     new THREE.MeshLambertMaterial({map:tuftTex,alphaTest:.38,side:THREE.DoubleSide}),tufts.length);
@@ -2440,7 +2477,7 @@ function buildFillWorld(){
   /* v7: 公園の花壇（色の点を植える） */
   const flowers=[];
   [[480,120],[1047,140]].forEach(pk=>{
-    for(let i=0;i<150;i++){ const a=rand(0,TAU), rr=rand(9,34);
+    for(let i=0;i<240;i++){ const a=rand(0,TAU), rr=rand(9,34);
       const fx=pk[0]+Math.cos(a)*rr, fz=pk[1]+Math.sin(a)*rr*0.9;
       flowers.push([fx,fz]); } });
   const fi2=new THREE.InstancedMesh(new THREE.SphereGeometry(0.09,6,5),
@@ -3166,16 +3203,16 @@ const NPC_KINDS=["kei","hatch","sedan","suv","van","bus","truck"];
 const NPC_COLS=[0xd8d8d8,0x22262c,0x8a9298,0x3f8fe0,0xd8282e,0xe8e8e8,0x5a6e46,0xf7c948,0x7a4fc2,0x2ea8a0,
   0xc0b49a,0x6e1423,0x1d3557,0xd9903f,0xe8a0bf,0x9db4c0,0x4a4a4a,0x707880,0x8c6a3f,0x2f5233];
 function trafficTargetCount(){ const h=clockState.t;
-  if(h>=7&&h<9) return 30; if(h>=17&&h<19.5) return 30;
-  if(h>=9&&h<17) return 22; if(h>=19.5&&h<22) return 14;
-  if(h>=22||h<5) return 5; return 10; }
+  if(h>=7&&h<9) return 38; if(h>=17&&h<19.5) return 38;
+  if(h>=9&&h<17) return 28; if(h>=19.5&&h<22) return 18;
+  if(h>=22||h<5) return 7; return 13; }
 function spawnTraffic(far){
   const e=pick(EDGES); const fromA=Math.random()<.5;
   const c={ edge:e, t:Math.random(), dir:fromA?1:-1, speed:0,
     kind:pick(NPC_KINDS), x:0,z:0,ang:0, mesh:null, laneOff:0, stopped:false };
   c.mesh=makeCarMesh(c.kind==="hatch"?"hatch":c.kind, c.kind==="taxi"?0xf7c948:pick(NPC_COLS));
   if(Math.random()<0.07){ scene.remove(c.mesh); c.kind="taxi"; c.mesh=makeCarMesh("taxi",0xf7c948); }
-  if(Math.random()<0.15&&(c.kind==="suv"||c.kind==="hatch"||c.kind==="van")){ // ルーフボックス付き
+  if(Math.random()<0.22&&(c.kind==="suv"||c.kind==="hatch"||c.kind==="van")){ // ルーフボックス付き
     const rb=new THREE.Mesh(new THREE.BoxGeometry(1.15,.3,1.9),
       new THREE.MeshStandardMaterial({color:0x2c2f33,roughness:.55,metalness:.2}));
     rb.position.y={suv:1.9,hatch:1.56,van:1.72}[c.kind]||1.6; rb.castShadow=true; c.mesh.add(rb); }
@@ -3325,7 +3362,7 @@ function makePed(color){
 }
 
 function pedTargetCount(){ const h=clockState.t;
-  if(h>=7&&h<20) return 34; if(h>=20&&h<23) return 16; return 5; }
+  if(h>=7&&h<20) return 42; if(h>=20&&h<23) return 20; return 7; }
 function spawnPed(){
   const e=pick(EDGES.filter(ed=>ed.side&&ed.type!=="hwy")); if(!e) return;
   const p={ edge:e, t:Math.random(), dir:Math.random()<.5?1:-1, speed:rand(.9,1.5), phase:rand(0,TAU),
