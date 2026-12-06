@@ -127,7 +127,7 @@
   </div>
   <div id="hudTopRight">
     <canvas id="minimap" width="296" height="296"></canvas>
-    <div class="chip" id="verChip">Drivin' hoppin' prak ・ バージョン 11</div>
+    <div class="chip" id="verChip">Drivin' hoppin' prak ・ バージョン 12</div>
   </div>
   <button id="menuBtn">☰ メニュー</button>
   <div class="chip" id="banner"></div>
@@ -151,7 +151,7 @@
 <div class="screen on" id="titleScreen">
   <div class="card" id="titleCard">
     <div id="gameTitle">Drivin' hoppin' prak</div>
-    <div class="subtitle">島の街を生きるドライブ生活 ― 家・仕事・買い物・相棒とのドライブ<br>バージョン 11</div>
+    <div class="subtitle">島の街を生きるドライブ生活 ― 家・仕事・買い物・相棒とのドライブ<br>バージョン 12</div>
     <div class="row" style="justify-content:center; margin-bottom:10px;">
       <input id="nameInput" placeholder="ドライバー名" maxlength="10" style="width:170px; text-align:center;" />
     </div>
@@ -214,7 +214,11 @@
 <script>
 "use strict";
 /* =====================================================================
-   Drivin' hoppin' prak  バージョン 11
+   Drivin' hoppin' prak  バージョン 12
+   v12: 仕事を一気に6種追加（宅配便/貨物輸送/駅員/バス/郵便/ゴミ収集）/
+        マップ約2倍化（南西に計画都市シーサイドタウン＋鉄道「島内線」3駅・運行列車・踏切）/
+        道路を構造化（ラインはテクスチャから分離して標示リボン化、歩道は嵩上げ＋縁石、
+        交差点では標示を止めるトリム処理、無信号交差点にも横断歩道）/ 低密度地を充填
    島1枚: 大都市(高速+ジャンクション) / 田舎(田畑・川・橋) / 港町
    v10: 島を北と東へ大拡張。都会のメトロシティ / 峠の先の田舎町「きたまち」 /
         東ビーチを、高速・峠道・海岸道の長距離ドライブでつなぐ（運転が主役）
@@ -224,7 +228,7 @@
    v8: 運転中は自動追従カメラ（徒歩は手動のまま）/ 白いピラミッド山を廃止し
        自然な稜線の山並みに作り替え / 平原を田畑・林・集落で埋めて殺風景を解消
    ===================================================================== */
-const VERSION = "11";
+const VERSION = "12";
 const SAVE_KEY = "dhp_save_v1", SAVE_BAK = "dhp_save_v1_backup";
 const $ = id => document.getElementById(id);
 const clamp=(v,a,b)=>v<a?a:(v>b?b:v);
@@ -282,6 +286,7 @@ const CARS = {
   sports:   { name:"スポーツ GT-R風", price:5980000, top:55, accel:17, tank:56, use:0.13, seats:"2人", col:0xd8282e, kind:"sports" },
   truck:    { name:"トラック エルフ風", price:2980000, top:30, accel:7, tank:80, use:0.12, seats:"2人", col:0xe8e8e8, kind:"truck" },
   taxiCar:  { name:"タクシー専用車", price:0, top:36, accel:10, tank:50, use:0.08, seats:"5人", col:0xf7c948, kind:"taxi" },
+  bus:      { name:"路線バス（運行用）", price:0, top:24, accel:6, tank:90, use:0.14, seats:"多数", col:0x3f8fe0, kind:"bus" },
 };
 const CAR_ORDER=["kei","compact","sedan","suv","sports","truck"];
 function fuelOf(id){ if(S.fuel[id]==null) S.fuel[id]=CARS[id].tank*0.8; return S.fuel[id]; }
@@ -456,6 +461,8 @@ function islandR(th){ let r=1150 + 90*Math.sin(3*th+1.3) + 60*Math.sin(7*th) + 4
   r+=780*Math.exp(-(gN*gN)/(2*0.62*0.62));   // 北の大陸棚（北の町・峠・北の海岸山脈）
   r+=720*Math.exp(-(gE*gE)/(2*0.42*0.42));   // 東の大陸棚（メトロ・東ビーチ）
   r+=380*Math.exp(-(gNE*gNE)/(2*0.5*0.5));   // 北東の張り出し
+  const gSW=angDiff(th,2.33);
+  r+=1050*Math.exp(-(gSW*gSW)/(2*0.5*0.5));  // v12: 南西の大陸棚（シーサイドタウン）
   return r; }
 function inIsland(x,z){ const r=Math.hypot(x,z); if(r<1) return true; return r < islandR(Math.atan2(z,x))-6; }
 /* 川の中心線 */
@@ -566,6 +573,56 @@ const GAS_STATIONS=[{x:250,z:-238,n:"GS 高速北"},{x:352,z:712,n:"GS 港町"},
   {x:16,z:-614,n:"GS 北"},{x:262,z:884,n:"GS 南岬"},
   /* v10: 長距離ルートの給油ポイント（街ごとに1つ） */
   {x:1300,z:-160,n:"GS メトロ西"},{x:268,z:-1610,n:"GS 北の町"},{x:1500,z:700,n:"GS ビーチ"}];
+/* ================= v12: マップ約2倍化（南西に新市街シーサイドタウン＋鉄道新設） =================
+   ゾーニング: 駅前商業 / 住宅 / マンション / 公共（病院・学校） / 公園 / 南の工業地帯。
+   街へは南海岸ハイウェイと西海岸道路、鉄道「島内線」がつなぐ。既存座標は一切動かさない。 */
+const SEA_XS=[-1420,-1300,-1180,-1060], SEA_ZS=[1180,1300,1420];
+const seaId={};
+SEA_XS.forEach((x,i)=>SEA_ZS.forEach((z,j)=>{ seaId[i+","+j]=nodeAt(x,z); }));
+SEA_XS.forEach((x,i)=>{ for(let j=0;j<SEA_ZS.length-1;j++) edge(seaId[i+","+j],seaId[i+","+(j+1)],{w:11,side:true,light:true}); });
+SEA_ZS.forEach((z,j)=>{ for(let i=0;i<SEA_XS.length-1;i++) edge(seaId[i+","+j],seaId[(i+1)+","+j],{w:11,side:true,light:true}); });
+Object.values(seaId).forEach(id=>LIGHT_NODES.add(id));
+const seaSt=nodeAt(-1395,1128);
+edge(seaSt,seaId["1,0"],{w:9,side:true}); edge(seaSt,seaId["0,0"],{w:9,side:true});
+const ind1=nodeAt(-1120,1500), ind2=nodeAt(-990,1500);
+edge(seaId["2,2"],ind1,{w:10,side:true}); edge(ind1,ind2,{w:10,type:"rural"});
+/* 南海岸ハイウェイ（南岬→シーサイドタウン） */
+const sc1=nodeAt(150,1085), sc2=nodeAt(-180,1215), sc3=nodeAt(-480,1300);
+edge(cp3,sc1,{w:9,type:"rural",pts:[[390,925],[280,1010],[150,1085]]});
+edge(sc1,sc2,{w:9,type:"rural",pts:[[150,1085],[-20,1155],[-180,1215]]});
+edge(sc2,sc3,{w:9,type:"rural",pts:[[-180,1215],[-340,1265],[-480,1300]]});
+edge(sc3,seaId["3,1"],{w:10,side:true,pts:[[-480,1300],[-760,1305],[-1060,1300]]});
+/* 西海岸道路（西の集落→シーサイドタウン） */
+const wc1=nodeAt(-800,770), wc2=nodeAt(-1080,990);
+edge(c2,wc1,{w:8.5,type:"rural",pts:[[-520,560],[-680,675],[-800,770]]});
+edge(wc1,wc2,{w:8.5,type:"rural",pts:[[-800,770],[-950,890],[-1080,990]]});
+edge(wc2,seaId["0,0"],{w:9,side:true,pts:[[-1080,990],[-1260,1095],[-1420,1180]]});
+/* 造成・土地利用（新市街と駅まわりは平らにし、背後に丘と畑を置く） */
+FLAT_RECTS.push([-1520,-960,1080,1600]);
+FLAT_DISCS.push([-200,-120,55],[-1395,1128,60],[600,-112,50]);
+FIELDS.push([-1150,1660,130,90,0x8fbf5a],[-1480,950,120,85,0xc9a86a],[300,1180,120,85,0x7fae4c],[-700,1080,110,80,0x9cbf62]);
+GAS_STATIONS.push({x:-1170,z:1452,n:"GS シーサイド"});
+PLACES.push({n:"シーサイド駅前",x:-1300,z:1206},{n:"シーサイド工業団地",x:-1040,z:1472},
+  {n:"シーサイド病院前",x:-1128,z:1354},{n:"シーサイド住宅街",x:-1360,z:1240});
+HILLS.push([-1780,1560,320,22],[150,1250,240,12]);
+/* 鉄道「島内線」: 中央駅→西郊駅→シーサイド駅（終点） */
+const RAIL_PTS=[[600,-112],[430,-148],[250,-118],[60,-158],[-200,-120],[-450,-185],[-700,-60],[-950,180],[-1150,520],[-1300,880],[-1395,1128]];
+const STATIONS=[
+  {n:"中央駅",x:600,z:-64,px:600,pz:-104},
+  {n:"西郊駅",x:-200,z:-98,px:-200,pz:-113,bx:-200,bz:-86},
+  {n:"シーサイド駅",x:-1388,z:1150,px:-1402,pz:1132}];
+/* v12: 新しい仕事の拠点 */
+const COURIER_CENTER={x:430,z:700,n:"宅配センター"};
+const POST_OFFICE={x:600,z:52,n:"島中央郵便局"};
+const FREIGHT_HUBS=[
+  {n:"港・貨物ターミナル",x:520,z:724},{n:"シーサイド工業団地",x:-1040,z:1472},
+  {n:"メトロ物流センター",x:1560,z:208},{n:"北の町・道の駅貨物所",x:228,z:-1590}];
+const GARBAGE_POINTS=[
+  {n:"市街地・集積所",x:306,z:66},{n:"市街地東・集積所",x:546,z:246},{n:"住宅街・集積所",x:186,z:306},
+  {n:"港町・集積所",x:426,z:452},{n:"東ニュータウン・集積所",x:996,z:146},{n:"北の町・集積所",x:66,z:-1552}];
+const BUS_ROUTE=[
+  {n:"駅前ロータリー",x:606,z:-38},{n:"島小学校前",x:300,z:128},{n:"中央公園前",x:478,z:118},
+  {n:"市役所前",x:420,z:196},{n:"港町商店街",x:300,z:640}];
 </script>
 <script>
 "use strict";
@@ -630,7 +687,9 @@ function groundTexture(){
     [520,420,860,600],[880,360,1140,800],[580,-590,960,-340],[-1090,300,-800,640],
     [-500,680,-120,880],[-260,-500,60,-330],[880,-160,1140,340],[-1090,-260,-900,240],
     /* v10: 北の谷・東の内陸・北の原・メトロ南の野 */
-    [-560,-1520,240,-1240],[900,-950,1320,-520],[1150,250,1500,720],[-1000,-1980,-200,-1620],[1500,-700,1850,-350]];
+    [-560,-1520,240,-1240],[900,-950,1320,-520],[1150,250,1500,720],[-1000,-1980,-200,-1620],[1500,-700,1850,-350],
+    /* v12: 南西の平原（シーサイドタウン周辺） */
+    [-1500,1000,-950,1680],[-950,850,-350,1350]];
   patchZones.forEach(zn=>{ const n=randi(7,11);
     for(let i=0;i<n;i++){ const w=rand(60,190), d=rand(45,150);
       const wx0=rand(zn[0],Math.max(zn[0]+1,zn[2]-w)), wz0=rand(zn[1],Math.max(zn[1]+1,zn[3]-d));
@@ -768,6 +827,16 @@ function groundTexture(){
   speckle(x2,S,S,1100,["#847d68","#a39c86","#78725f"],.07,.16,2,6);
   for(let i=0;i<14;i++){ x2.fillStyle=`rgba(${pick(["111,143,82","148,133,95","138,138,128","120,110,84"])},${rand(.25,.45)})`;
     x2.fillRect(px(rand(-200,320)),px(rand(-1740,-1400)),pw(rand(36,100)),pw(rand(22,54))); }
+  // v12: シーサイドタウンの地面（全面舗装＋工業地帯の土間＋公園の芝）
+  x2.fillStyle="#7e8184"; x2.fillRect(px(-1500),px(1100),pw(520),pw(380));
+  speckle(x2,S,S,1500,["#6b6e72","#8f9396","#5f6266"],.07,.16,2,6);
+  for(let i=0;i<SEA_XS.length-1;i++) for(let j=0;j<SEA_ZS.length-1;j++){
+    x2.fillStyle=`rgba(${randi(120,160)},${randi(120,156)},${randi(112,146)},.4)`;
+    x2.fillRect(px(SEA_XS[i]+7),px(SEA_ZS[j]+7),pw(SEA_XS[i+1]-SEA_XS[i]-14),pw(SEA_ZS[j+1]-SEA_ZS[j]-14)); }
+  x2.fillStyle="#6d6a63"; x2.fillRect(px(-1280),px(1440),pw(340),pw(170));
+  speckle(x2,S,S,700,["#5b584f","#7d7a70"],.08,.17,2,6);
+  x2.fillStyle="#5d9a4c"; x2.fillRect(px(-1402),px(1312),pw(84),pw(96));
+  speckle(x2,S,S,240,["#4c8a3e","#71ac5e"],.08,.2,2,5);
   // v10: 東ビーチの地面（海沿いの砂とコンクリの帯）
   x2.save(); x2.translate(px(1800),px(500)); x2.rotate(-0.52);
   x2.fillStyle="#cfc0a0"; x2.fillRect(pw(-330),pw(-215),pw(660),pw(430));
@@ -868,7 +937,7 @@ function asphaltTexture(kind){
     for(let i=0;i<260;i++){ const ex=Math.random()<.5?rand(0,w*.06):rand(w*.94,w);
       x2.fillStyle=pick(["rgba(120,105,70,.5)","rgba(90,95,80,.5)","rgba(160,160,155,.45)","rgba(70,70,72,.5)"]);
       x2.fillRect(ex,rand(0,h),rand(1.5,4),rand(1.5,4)); }
-    if(kind==="pad"){ // v11: 交差点パッド用（線なし・タイヤの擦れと磨かれた跡を濃く）
+    if(kind==="pad"||kind==="plain"){ // v11: 交差点パッド用／v12: ラインなし素のアスファルト（区画線は標示リボンとして構造化する）
       x2.strokeStyle="rgba(12,12,14,.3)"; x2.lineCap="round";
       for(let i=0;i<16;i++){ x2.lineWidth=rand(8,16);
         const sx=rand(0,w),sy=rand(0,h),a=rand(0,TAU),rr=rand(120,340);
@@ -1215,7 +1284,7 @@ function buildWorld(){
   const foam=ribbon(coastPts,8,-0.28,foamMat,10,()=>0); foam.renderOrder=2; worldGroup.add(foam);
   waterMats.push({mat:foamMat,tex:foamTex,speed:.015});
   /* 道路 */
-  const texCity=asphaltTexture("city"), texRural=asphaltTexture("rural"), texHwy=asphaltTexture("hwy");
+  const texCity=asphaltTexture("plain"), texRural=asphaltTexture("plain"), texHwy=asphaltTexture("plain"); // v12: ラインは描かない（標示は buildRoadMarkings で構造化）
   const texSide=sidewalkTexture();
   const matCity=new THREE.MeshLambertMaterial({map:texCity}); roadMats.push(matCity);
   const matRural=new THREE.MeshLambertMaterial({map:texRural}); roadMats.push(matRural);
@@ -1223,7 +1292,8 @@ function buildWorld(){
   const matSide=new THREE.MeshLambertMaterial({map:texSide});
   const matShoulder=new THREE.MeshLambertMaterial({map:shoulderTexture()}); roadMats.push(matShoulder);
   EDGES.forEach(e=>{ const pts=edgePts(e);
-    if(e.type==="city"&&e.side){ const sm=ribbon(pts,e.w+3.4,0.045,matSide,7); worldGroup.add(sm); }
+    if(e.type==="city"&&e.side){ // v12: 歩道は平らな帯ではなく、縁石より一段高い構造物として両側に置く
+      ribbonOffset(pts,1.9,0.185,matSide, e.w/2+1.3); ribbonOffset(pts,1.9,0.185,matSide, -(e.w/2+1.3)); }
     else if(e.type==="rural"||e.type==="hwy"){ // v11: 路肩（砂利帯でアスファルト端の浮きを消す。旧: 田舎道にも歩道が敷かれていた）
       const sh=ribbon(pts,e.w+3.4,0.05,matShoulder,9); worldGroup.add(sh); }
     const m=ribbon(pts,e.w,0.09, e.type==="hwy"?matHwy:(e.type==="rural"?matRural:matCity), 13);
@@ -1246,6 +1316,7 @@ function buildWorld(){
   buildCity(); buildMetro(); buildHouses(); buildPort(); buildPortExtra(); buildNature(); buildRural(); buildSigns(); buildCityDetails();
   buildSuburb(); buildNewTowns(); buildLifeDetails(); buildFillAreas(); buildFillWorld(); buildFillV11();
   buildTerrainFeatures(); buildSlum(); buildLifeScenes();
+  buildRoadMarkings(); buildRailway(); buildSeaside(); buildFillV12();
 }
 /* 横断歩道＋信号 */
 const lightHeads=[]; // {nodeId, axis:'ns'|'ew', lamps:{r,y,g}}
@@ -1261,6 +1332,18 @@ function buildCrosswalksAndLights(){
   const M=new THREE.Matrix4(),Q=new THREE.Quaternion(),E=new THREE.Euler(),V=new THREE.Vector3(),Sv=new THREE.Vector3(1,1,1);
   spots.forEach((s,i)=>{ E.set(0,s[2],0); Q.setFromEuler(E); V.set(s[0],0.115,s[1]); M.compose(V,Q,Sv); inst.setMatrixAt(i,M); });
   worldGroup.add(inst);
+  // v12: 無信号の市街交差点にも横断歩道（構造として揃える）
+  const extraX=new Set();
+  for(const id in NODES){ const n=NODES[id];
+    if(LIGHT_NODES.has(id)||!n.edges||n.edges.length<3) continue;
+    if(n.edges.some(e=>e.type==="city")) extraX.add(id); }
+  const xspots=[];
+  extraX.forEach(id=>{ const n=NODES[id];
+    [[0,-1],[0,1],[-1,0],[1,0]].forEach(d=>{ for(let i=-2;i<=2;i++){
+      xspots.push([n.x+d[0]*6.4+(d[1]?i*1.15:0), n.z+d[1]*6.4+(d[0]?i*1.15:0), d[0]?Math.PI/2:0]); } }); });
+  if(xspots.length){ const xi=new THREE.InstancedMesh(stripeGeo,stripeMat,xspots.length);
+    xspots.forEach((s,i)=>{ E.set(0,s[2],0); Q.setFromEuler(E); V.set(s[0],0.115,s[1]); M.compose(V,Q,Sv); xi.setMatrixAt(i,M); });
+    worldGroup.add(xi); }
   // 停止線
   const stopSpots=[];
   LIGHT_NODES.forEach(id=>{ const n=NODES[id];
@@ -1496,7 +1579,7 @@ function fillEdge(a0,a1,fixed,side,downtown,tall){
 function buildCity(){
   cityTextures();
   const roofMat=new THREE.MeshLambertMaterial({color:0x4a4d50});
-  const lotMat=new THREE.MeshLambertMaterial({map:asphaltTexture("rural")});
+  const lotMat=new THREE.MeshLambertMaterial({map:asphaltTexture("pad")});
   for(let i=0;i<CITY_XS.length-1;i++) for(let j=0;j<CITY_ZS.length-1;j++){
     const cx=(CITY_XS[i]+CITY_XS[i+1])/2, cz=(CITY_ZS[j]+CITY_ZS[j+1])/2;
     if(i===2&&j===1){ // 公園: 噴水とベンチ
@@ -2521,7 +2604,7 @@ function buildLifeDetails(){
 /* ================= v10: メトロシティ（東の大都会） ================= */
 function buildMetro(){
   cityTextures();
-  const lotMat=new THREE.MeshLambertMaterial({map:asphaltTexture("rural")});
+  const lotMat=new THREE.MeshLambertMaterial({map:asphaltTexture("pad")});
   for(let i=0;i<METRO_XS.length-1;i++) for(let j=0;j<METRO_ZS.length-1;j++){
     const cx=(METRO_XS[i]+METRO_XS[i+1])/2, cz=(METRO_ZS[j]+METRO_ZS[j+1])/2;
     const x0=METRO_XS[i]+9, x1=METRO_XS[i+1]-9, z0=METRO_ZS[j]+9, z1=METRO_ZS[j+1]-9;
@@ -2896,6 +2979,277 @@ function buildFillV11(){
       signBoard(rx,rz-6.2,Math.atan2(p.dx,p.dz),"休憩所","#37424e","#ffffff",3.4);
     }
   }
+}
+
+/* ================= v12: 道路標示（テクスチャではなく構造物として引く） =================
+   中央線・路側線をオフセットリボンで全道路に敷設。交差点では接続道路の最大幅から
+   トリム量を決めて標示を止め、交差点パッドと干渉させない。高速は中央が二重線。 */
+function buildRoadMarkings(){
+  const solidMat=new THREE.MeshBasicMaterial({color:0xf2efe4});
+  const yellowMat=new THREE.MeshBasicMaterial({color:0xf7c948});
+  const dashTex=(()=>{ const c=document.createElement("canvas"); c.width=8; c.height=128;
+    const g=c.getContext("2d"); g.clearRect(0,0,8,128);
+    g.fillStyle="#f5f3ea"; g.fillRect(0,0,8,56); // 7mタイル中 約3mが線（ribbonOffsetのv=距離/7に一致）
+    const t=new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping; return t; })();
+  const dashMat=new THREE.MeshBasicMaterial({map:dashTex,transparent:true,alphaTest:.35,depthWrite:false});
+  function trimOf(id){ const n=NODES[id]; if(!n||!n.edges||n.edges.length<3) return 0.8;
+    let mw=0; n.edges.forEach(e=>{ if(e.w>mw) mw=e.w; }); return mw/2+2.6; }
+  function trimmed(pts,t0,t1){
+    const P=pts.map(p=>({x:p[0],z:p[1]}));
+    let L=0; const cum=[0];
+    for(let i=1;i<P.length;i++){ L+=Math.hypot(P[i].x-P[i-1].x,P[i].z-P[i-1].z); cum.push(L); }
+    if(L-t0-t1<3) return null;
+    function ptAt(d){ for(let i=1;i<P.length;i++){ if(d<=cum[i]){ const u=(d-cum[i-1])/((cum[i]-cum[i-1])||1);
+      return [lerp(P[i-1].x,P[i].x,u), lerp(P[i-1].z,P[i].z,u)]; } }
+      return [P[P.length-1].x,P[P.length-1].z]; }
+    const out=[ptAt(t0)];
+    for(let i=1;i<P.length;i++){ if(cum[i]>t0&&cum[i]<L-t1) out.push([P[i].x,P[i].z]); }
+    out.push(ptAt(L-t1)); return out; }
+  EDGES.forEach(e=>{ if(e.w<6.2) return; // 狭い路地は無標示（現実の生活道路と同じ）
+    const pts=trimmed(edgePts(e), trimOf(e.a), trimOf(e.b)); if(!pts) return;
+    if(e.type==="hwy"){ ribbonOffset(pts,0.17,0.145,yellowMat,-0.42); ribbonOffset(pts,0.17,0.145,yellowMat,0.42); }
+    else ribbonOffset(pts,0.3,0.145,dashMat,0);
+    if(e.w>=7.4){ ribbonOffset(pts,0.22,0.14,solidMat, e.w/2-0.62); ribbonOffset(pts,0.22,0.14,solidMat, -(e.w/2-0.62)); }
+  });
+}
+/* ================= v12: 鉄道「島内線」（線路・駅・運行列車・踏切） ================= */
+let RAIL_CUM=null, RAIL_LEN=0, train=null;
+const CROSSINGS=[];
+function railPointAt(s){ s=clamp(s,0,RAIL_LEN);
+  let i=1; while(i<RAIL_CUM.length-1&&RAIL_CUM[i]<s) i++;
+  const segL=(RAIL_CUM[i]-RAIL_CUM[i-1])||1, u=(s-RAIL_CUM[i-1])/segL;
+  const a=RAIL_PTS[i-1], b=RAIL_PTS[i];
+  const x=lerp(a[0],b[0],u), z=lerp(a[1],b[1],u);
+  return { x, z, dx:(b[0]-a[0])/segL, dz:(b[1]-a[1])/segL, y:groundH(x,z)+0.45 };
+}
+function segInt2(ax,az,bx,bz,cx,cz,dx,dz){ const rx=bx-ax,rz=bz-az,sx=dx-cx,sz=dz-cz;
+  const den=rx*sz-rz*sx; if(Math.abs(den)<1e-9) return null;
+  const t=((cx-ax)*sz-(cz-az)*sx)/den, u=((cx-ax)*rz-(cz-az)*rx)/den;
+  if(t>0.02&&t<0.98&&u>0.02&&u<0.98) return {x:ax+rx*t,z:az+rz*t,t}; return null; }
+function buildRailway(){
+  RAIL_CUM=[0];
+  for(let i=1;i<RAIL_PTS.length;i++) RAIL_CUM.push(RAIL_CUM[i-1]+Math.hypot(RAIL_PTS[i][0]-RAIL_PTS[i-1][0],RAIL_PTS[i][1]-RAIL_PTS[i-1][1]));
+  RAIL_LEN=RAIL_CUM[RAIL_CUM.length-1];
+  const bal=ribbon(RAIL_PTS,5.6,0.07,new THREE.MeshLambertMaterial({map:shoulderTexture()}),9,(x,z)=>groundH(x,z));
+  worldGroup.add(bal);
+  const steel=new THREE.MeshStandardMaterial({color:0xc9ced4,metalness:.85,roughness:.3});
+  ribbonOffset(RAIL_PTS,0.15,0.3,steel,-0.75,(x,z)=>groundH(x,z));
+  ribbonOffset(RAIL_PTS,0.15,0.3,steel,0.75,(x,z)=>groundH(x,z));
+  const slp=[];
+  for(let s=1;s<RAIL_LEN;s+=2.4) slp.push(railPointAt(s));
+  const si=new THREE.InstancedMesh(new THREE.BoxGeometry(2.3,0.13,0.55),
+    new THREE.MeshLambertMaterial({color:0x4a3b2c}),slp.length);
+  const M=new THREE.Matrix4(),Q=new THREE.Quaternion(),E=new THREE.Euler(),V=new THREE.Vector3(),Sv=new THREE.Vector3(1,1,1);
+  slp.forEach((p,i)=>{ E.set(0,Math.atan2(p.dx,p.dz),0); Q.setFromEuler(E);
+    V.set(p.x,p.y-0.28,p.z); M.compose(V,Q,Sv); si.setMatrixAt(i,M); });
+  worldGroup.add(si);
+  /* 駅: ホーム（屋根つき）＋駅舎（中央駅は既存の駅舎を使用） */
+  const concM=new THREE.MeshLambertMaterial({color:0xb9bcbe});
+  const roofM=new THREE.MeshLambertMaterial({color:0x707880});
+  const stM=new THREE.MeshLambertMaterial({map:facadeTexture("#c8c2b4","#33505e",.3,3,10).map});
+  STATIONS.forEach(st=>{ if(st.n==="シーサイド駅") return;
+    box(36,1.05,4.6,concM,st.px,0.55,st.pz,0); colliders.push({x:st.px,z:st.pz,hw:18.5,hd:2.6});
+    box(32,0.22,5.6,roofM,st.px,3.5,st.pz,0,worldGroup,false);
+    [-14,-5,5,14].forEach(o=>box(0.28,3.4,0.28,roofM,st.px+o,1.7,st.pz,0,worldGroup,false));
+    [st.px-13,st.px+13].forEach(bx2=>box(1.9,0.12,0.55,new THREE.MeshLambertMaterial({color:0x7a5a3a}),bx2,1.35,st.pz,0,worldGroup,false));
+    if(st.bx!=null){ box(13,4.6,7.5,stM,st.bx,2.3,st.bz,0); colliders.push({x:st.bx,z:st.bz,hw:7,hd:4.2});
+      const sg=new THREE.Mesh(new THREE.PlaneGeometry(8,1.6),
+        new THREE.MeshBasicMaterial({map:signTexture(st.n,"#1a3a5c","#ffffff"),side:THREE.DoubleSide}));
+      sg.position.set(st.bx,groundH(st.bx,st.bz-4.6)+4,st.bz-4.6); sg.rotation.y=Math.PI; worldGroup.add(sg); }
+    signBoard(st.px-24,st.pz+8,Math.PI/2,st.n,"#1a3a5c","#ffffff",6);
+  });
+  /* 踏切: 線路×道路の交点を自動検出し、警報機（交互点滅）を置く */
+  const onM=new THREE.MeshBasicMaterial({color:0xff2d2d}), offM=new THREE.MeshBasicMaterial({color:0x401114});
+  const poleM=new THREE.MeshLambertMaterial({color:0x2c2f33});
+  const found=[];
+  for(let i=1;i<RAIL_PTS.length;i++){ const a=RAIL_PTS[i-1], b=RAIL_PTS[i];
+    for(const e of EDGES){ const ep=edgePts(e);
+      for(let k=1;k<ep.length;k++){ const hit=segInt2(a[0],a[1],b[0],b[1],ep[k-1][0],ep[k-1][1],ep[k][0],ep[k][1]);
+        if(hit) found.push({x:hit.x,z:hit.z,s:RAIL_CUM[i-1]+hit.t*Math.hypot(b[0]-a[0],b[1]-a[1]),dx:b[0]-a[0],dz:b[1]-a[1]}); } } }
+  const placedC=[];
+  found.forEach(f=>{ if(placedC.some(p=>Math.hypot(p.x-f.x,p.z-f.z)<30)) return;
+    if(STATIONS.some(st=>Math.hypot(st.px-f.x,st.pz-f.z)<55)) return;
+    placedC.push(f);
+    const L=Math.hypot(f.dx,f.dz)||1, dx=f.dx/L, dz=f.dz/L, px=dz, pz=-dx;
+    const lamps=[];
+    [-1,1].forEach(sd=>{ const gx=f.x+px*4.6*sd, gz=f.z+pz*4.6*sd;
+      const g=new THREE.Group(); g.position.set(gx,groundH(gx,gz),gz); g.rotation.y=Math.atan2(dx,dz);
+      const pole=new THREE.Mesh(new THREE.CylinderGeometry(.07,.07,3,6),poleM);
+      pole.position.y=1.5; pole.castShadow=true; g.add(pole);
+      const head=new THREE.Mesh(new THREE.BoxGeometry(.62,.3,.2),poleM); head.position.y=2.85; g.add(head);
+      [-0.16,0.16].forEach(o=>{ const lamp=new THREE.Mesh(new THREE.SphereGeometry(.11,8,6),offM);
+        lamp.position.set(o,2.85,0.14); g.add(lamp); lamps.push({mesh:lamp,on:onM,off:offM}); });
+      const cbMat=new THREE.MeshBasicMaterial({color:0xf2f2ee});
+      const cb1=new THREE.Mesh(new THREE.BoxGeometry(1.15,.17,.04),cbMat);
+      cb1.position.y=3.45; cb1.rotation.z=0.6; g.add(cb1);
+      const cb2=new THREE.Mesh(new THREE.BoxGeometry(1.15,.17,.04),cbMat);
+      cb2.position.y=3.45; cb2.rotation.z=-0.6; g.add(cb2);
+      worldGroup.add(g); });
+    CROSSINGS.push({x:f.x,z:f.z,s:f.s,lamps});
+  });
+  train=makeTrain();
+}
+function makeTrain(){
+  const g=new THREE.Group();
+  const bodyM=new THREE.MeshStandardMaterial({color:0x2e7fc2,metalness:.35,roughness:.42});
+  const glassM2=new THREE.MeshPhongMaterial({color:0x9fd0e8,shininess:160,specular:0xdff4ff});
+  const darkM=new THREE.MeshLambertMaterial({color:0x24262a});
+  const cars=[];
+  for(let i=0;i<3;i++){ const c=new THREE.Group();
+    const b=new THREE.Mesh(new THREE.BoxGeometry(2.9,2.3,16.4),bodyM); b.position.y=1.8; b.castShadow=true; c.add(b);
+    const band=new THREE.Mesh(new THREE.BoxGeometry(2.94,0.75,15.4),glassM2); band.position.y=2.25; c.add(band);
+    const stripe=new THREE.Mesh(new THREE.BoxGeometry(2.94,0.3,16.44),
+      new THREE.MeshBasicMaterial({color:0xf2f2ee})); stripe.position.y=1.28; c.add(stripe);
+    const roof=new THREE.Mesh(new THREE.BoxGeometry(2.6,0.28,15.8),darkM); roof.position.y=3.08; c.add(roof);
+    const skirt=new THREE.Mesh(new THREE.BoxGeometry(2.5,0.6,15.6),darkM); skirt.position.y=0.42; c.add(skirt);
+    if(i===0){ const face=new THREE.Mesh(new THREE.BoxGeometry(2.7,1,0.3),glassM2);
+      face.position.set(0,2.2,8.2); c.add(face); }
+    g.add(c); cars.push(c); }
+  worldGroup.add(g);
+  const stops=STATIONS.map(st=>{ let best=0,bd=1e12;
+    for(let s=0;s<=RAIL_LEN;s+=4){ const p=railPointAt(s);
+      const d=Math.hypot(p.x-st.px,p.z-st.pz); if(d<bd){ bd=d; best=s; } } return best; });
+  return { group:g, cars, s:RAIL_LEN*0.3, dir:1, dwell:0, stops, lastStop:null };
+}
+function updateTrain(dt){
+  if(!train) return;
+  const T=train;
+  if(T.dwell>0) T.dwell-=dt;
+  else { T.s+=T.dir*13.5*dt;
+    if(T.s>=RAIL_LEN){ T.s=RAIL_LEN; T.dir=-1; T.dwell=6; T.lastStop=null; }
+    else if(T.s<=0){ T.s=0; T.dir=1; T.dwell=6; T.lastStop=null; }
+    else for(const ss of T.stops){ if(Math.abs(T.s-ss)<1.4&&T.lastStop!==ss){ T.lastStop=ss; T.dwell=4; break; } }
+    if(T.lastStop!=null&&Math.abs(T.s-T.lastStop)>34) T.lastStop=null;
+  }
+  T.cars.forEach((c,i)=>{ const si=clamp(T.s-T.dir*i*17.8,0,RAIL_LEN);
+    const p=railPointAt(si); c.position.set(p.x,p.y,p.z); c.rotation.y=Math.atan2(p.dx,p.dz); });
+  const now=performance.now()/1000, ph=Math.floor(now*2.2)%2;
+  CROSSINGS.forEach(c=>{ const active=Math.abs(T.s-c.s)<130;
+    c.lamps.forEach((L,li)=>{ L.mesh.material=(active&&((li+ph)%2===0))?L.on:L.off; }); });
+}
+/* ================= v12: シーサイドタウン（計画的ゾーニングで作る新市街） =================
+   北=駅と駅前商業、その南に住宅・マンション・公園・公共（病院/学校）、さらに南は工業地帯。 */
+function buildSeaside(){
+  cityTextures();
+  const concM=new THREE.MeshLambertMaterial({color:0xb9bcbe});
+  const stM=new THREE.MeshLambertMaterial({map:facadeTexture("#c8c2b4","#33505e",.3,3,10).map});
+  /* シーサイド駅（終点）: ホーム＋駅舎 */
+  box(30,1.05,4.4,concM,-1402,0.55,1132,-0.37); colliders.push({x:-1402,z:1132,hw:15.5,hd:2.6,rot:-0.37});
+  box(26,0.22,5.2,new THREE.MeshLambertMaterial({color:0x707880}),-1402,3.5,1132,-0.37,worldGroup,false);
+  box(13,4.6,7.5,stM,-1382,2.3,1154,-0.37); colliders.push({x:-1382,z:1154,hw:7,hd:4.2,rot:-0.37});
+  const sg=new THREE.Mesh(new THREE.PlaneGeometry(9,1.8),
+    new THREE.MeshBasicMaterial({map:signTexture("シーサイド駅","#1a3a5c","#ffffff"),side:THREE.DoubleSide}));
+  sg.position.set(-1388,groundH(-1388,1148)+4.6,1148); sg.rotation.y=-0.37+Math.PI; worldGroup.add(sg);
+  signBoard(-1362,1168,2.6,"シーサイド駅前","#1a6fc4","#ffffff",7);
+  /* 区画ごとの用途 */
+  for(let i=0;i<SEA_XS.length-1;i++) for(let j=0;j<SEA_ZS.length-1;j++){
+    const cx=(SEA_XS[i]+SEA_XS[i+1])/2, cz=(SEA_ZS[j]+SEA_ZS[j+1])/2;
+    const x0=SEA_XS[i]+9, x1=SEA_XS[i+1]-9, z0=SEA_ZS[j]+9, z1=SEA_ZS[j+1]-9;
+    const zone=i+","+j;
+    if(zone==="0,1"){ // 公園（池・木・ベンチ）
+      const pond=new THREE.Mesh(new THREE.CircleGeometry(11,18),
+        new THREE.MeshPhongMaterial({color:0x7fc4e8,shininess:140,specular:0xdff4ff}));
+      pond.rotation.x=-Math.PI/2; pond.position.set(cx,groundH(cx,cz)+0.15,cz); worldGroup.add(pond);
+      plantTrees([[cx-32,cz-30,1.1],[cx+30,cz-28,1.2],[cx-28,cz+30,1.0],[cx+33,cz+26,1.15],[cx,cz-36,1.05]],"park");
+      for(let b=0;b<4;b++) box(1.9,0.12,0.55,new THREE.MeshLambertMaterial({color:0x7a5a3a}),
+        cx+rand(-30,30),0.55,cz+rand(-30,30),rand(0,3),worldGroup,false);
+      continue; }
+    if(zone==="2,1"){ // 公共: 病院＋小学校
+      const hM=new THREE.MeshLambertMaterial({map:facadeTexture("#e8e6df","#7a2e2e",.25,5,8).map});
+      box(30,15,17,hM,cx-8,7.5,cz-6,0); colliders.push({x:cx-8,z:cz-6,hw:15.5,hd:9});
+      const hs=new THREE.Mesh(new THREE.PlaneGeometry(11,1.9),
+        new THREE.MeshBasicMaterial({map:signTexture("シーサイド病院","#a02c2c","#ffffff"),side:THREE.DoubleSide}));
+      hs.position.set(cx-8,groundH(cx-8,cz+3)+9,cz+3); worldGroup.add(hs);
+      const scM2=new THREE.MeshLambertMaterial({map:facadeTexture("#ddd5c2","#3a4a55",.3,3,10).map});
+      box(26,9,11,scM2,cx+6,4.5,cz+22,0); colliders.push({x:cx+6,z:cz+22,hw:13.5,hd:6});
+      const ss=new THREE.Mesh(new THREE.PlaneGeometry(9,1.6),
+        new THREE.MeshBasicMaterial({map:signTexture("シーサイド小学校","#37424e","#ffffff"),side:THREE.DoubleSide}));
+      ss.position.set(cx+6,groundH(cx+6,cz+16)+7,cz+16); ss.rotation.y=Math.PI; worldGroup.add(ss);
+      continue; }
+    if(zone==="1,0"){ // 駅前商業
+      fillEdge(x0,x1,z0,"N",false); fillEdge(x0,x1,z1,"S",false);
+      fillEdge(z0,z1,x0,"W",false); fillEdge(z0,z1,x1,"E",false);
+      for(let pk=0;pk<6;pk++) PARK_SPOTS.push({x:cx+rand(-30,30),z:cz+rand(-24,24),
+        ang:pick([0,Math.PI/2,-Math.PI/2,Math.PI])});
+      continue; }
+    if(zone==="2,0"){ // マンション街
+      fillEdge(x0,x1,z0,"N",false,1.2); fillEdge(x0,x1,z1,"S",false,1.2);
+      fillEdge(z0,z1,x0,"W",false,1.2); fillEdge(z0,z1,x1,"E",false,1.2);
+      continue; }
+    // 住宅ブロック (0,0) / (1,1): 碁盤目に家を並べる
+    for(let hx=cx-33;hx<=cx+33;hx+=22) for(let hz=cz-30;hz<=cz+30;hz+=25){
+      if(Math.random()<.14) continue;
+      addHouse(hx+rand(-2,2),hz+rand(-2,2),pick([0,Math.PI,Math.PI/2,-Math.PI/2])); }
+  }
+  /* 工業地帯: 工場2棟（煙突＋煙）・倉庫2棟・貨物ターミナル */
+  const facM=new THREE.MeshLambertMaterial({map:facadeTexture("#9aa0a4","#2c3844",.2,4,10).map});
+  const chimM=new THREE.MeshLambertMaterial({color:0x8a4a3a});
+  [[-1215,1472],[-1085,1472]].forEach((f,k)=>{
+    box(38,13,22,facM,f[0],6.5,f[1],0); colliders.push({x:f[0],z:f[1],hw:19.5,hd:11.5});
+    const ch=new THREE.Mesh(new THREE.CylinderGeometry(1.6,2,13,8),chimM);
+    ch.position.set(f[0]+10,groundH(f[0]+10,f[1])+13,f[1]); ch.castShadow=true; worldGroup.add(ch);
+    addSmokeEmitter(f[0]+10,groundH(f[0]+10,f[1])+19.5,f[1]);
+    const fs=new THREE.Mesh(new THREE.PlaneGeometry(12,2),
+      new THREE.MeshBasicMaterial({map:signTexture(k?"シーサイド化学":"シーサイド重工","#37424e","#ffffff"),side:THREE.DoubleSide}));
+    fs.position.set(f[0],groundH(f[0],f[1]-12)+8,f[1]-11.2); fs.rotation.y=Math.PI; worldGroup.add(fs);
+  });
+  [[-1215,1545],[-1085,1545]].forEach(w2=>{ box(30,8,17,new THREE.MeshLambertMaterial({color:0x7d8894}),w2[0],4,w2[1],0);
+    colliders.push({x:w2[0],z:w2[1],hw:15.5,hd:9}); });
+  const lot=new THREE.Mesh(new THREE.PlaneGeometry(64,40),new THREE.MeshLambertMaterial({color:0x555a5e}));
+  lot.rotation.x=-Math.PI/2; lot.position.set(-1010,groundH(-1010,1462)+0.07,1462);
+  lot.receiveShadow=true; worldGroup.add(lot);
+  const contCols=[0xc23b2e,0x2e7d4f,0x1a6fc4,0xe08a2e,0x707880];
+  for(let k=0;k<10;k++){ const cm2=new THREE.MeshLambertMaterial({color:pick(contCols)});
+    box(6,2.6,2.4,cm2,-1036+(k%5)*13,1.3+(k>4?2.6:0),1452,0,worldGroup,false); }
+  signBoard(-1044,1490,3.1,"貨物ターミナル","#37424e","#ffffff",8);
+  signBoard(-1180,1440,0,"工業地帯","#37424e","#ffffff",7);
+}
+/* ================= v12: 低密度地の充填（何もない土地を残さない） ================= */
+function buildFillV12(){
+  function segD(px,pz,ax,az,bx,bz){ const vx=bx-ax,vz=bz-az,wx=px-ax,wz=pz-az;
+    const t=clamp((wx*vx+wz*vz)/((vx*vx+vz*vz)||1),0,1);
+    return Math.hypot(px-(ax+vx*t),pz-(az+vz*t)); }
+  function dRoads(x,z){ let d=1e9;
+    for(const e of EDGES){ const p=edgePts(e);
+      for(let i=1;i<p.length;i++){ const dd=segD(x,z,p[i-1][0],p[i-1][1],p[i][0],p[i][1]); if(dd<d)d=dd; } }
+    return d; }
+  function dRail(x,z){ let d=1e9;
+    for(let i=1;i<RAIL_PTS.length;i++){ const dd=segD(x,z,RAIL_PTS[i-1][0],RAIL_PTS[i-1][1],RAIL_PTS[i][0],RAIL_PTS[i][1]); if(dd<d)d=dd; }
+    return d; }
+  function dRiver(x,z){ let d=1e9;
+    for(let i=1;i<RIVER.length;i++){ const dd=segD(x,z,RIVER[i-1][0],RIVER[i-1][1],RIVER[i][0],RIVER[i][1]); if(dd<d)d=dd; }
+    return d; }
+  function inField(x,z,pad){ for(const f of FIELDS){ if(Math.abs(x-f[0])<f[2]/2+pad&&Math.abs(z-f[1])<f[3]/2+pad) return true; } return false; }
+  function nearCollider(x,z,m){ for(const c of colliders){ if(Math.abs(x-c.x)<c.hw+m&&Math.abs(z-c.z)<c.hd+m) return true; } return false; }
+  function flatSpot(x,z,r){ const h0=groundH(x,z);
+    return Math.abs(groundH(x+r,z)-h0)<2.4&&Math.abs(groundH(x-r,z)-h0)<2.4&&
+           Math.abs(groundH(x,z+r)-h0)<2.4&&Math.abs(groundH(x,z-r)-h0)<2.4; }
+  const builtRects=[[30,-230,770,370],[30,570,810,800],[910,-130,1190,370],[20,0,170,370],
+    [1330,-330,1830,290],[-220,-1760,340,-1380],[1500,280,1960,720],[-1520,1080,-960,1600]];
+  function clearFor(x,z){ if(!inIsland(x,z)) return false;
+    for(const b of builtRects){ if(x>b[0]&&x<b[2]&&z>b[1]&&z<b[3]) return false; }
+    if(inField(x,z,6)||nearCollider(x,z,7)||dRail(x,z)<17||dRiver(x,z)<24) return false;
+    const dr=dRoads(x,z); return dr>=12&&dr<=46; }
+  /* 道路沿いの空き地に家を建てて集落をつなぐ */
+  let placed=0;
+  for(let i=0;i<2600&&placed<46;i++){ const x=rand(-1650,2250), z=rand(-2250,1750);
+    if(!clearFor(x,z)||!flatSpot(x,z,7)) continue;
+    addHouse(x,z,rand(0,TAU)); placed++; }
+  /* 農産物直売所（街道沿いの小さな店） */
+  let stands=0;
+  for(let i=0;i<1600&&stands<9;i++){ const x=rand(-1500,2100), z=rand(-2100,1600);
+    if(!inIsland(x,z)||inField(x,z,4)||nearCollider(x,z,6)||dRail(x,z)<14||dRiver(x,z)<18) continue;
+    const dr=dRoads(x,z); if(dr<9||dr>17||!flatSpot(x,z,5)) continue;
+    const sm=new THREE.MeshLambertMaterial({map:pick(WALL_TEXS)});
+    box(5.5,3,4,sm,x,1.5,z,rand(0,TAU)); colliders.push({x,z,hw:3.1,hd:2.3});
+    signBoard(x+4,z+2,rand(0,TAU),"直売所","#2e7d4f","#ffffff",3.6);
+    stands++; }
+  /* ゴミ集積所の目印（コンテナ＋袋）: ゴミ収集の仕事の目的地 */
+  const bagM=new THREE.MeshLambertMaterial({color:0x2e3a34}), contM=new THREE.MeshLambertMaterial({color:0x3f6d4e});
+  GARBAGE_POINTS.forEach(p=>{ box(2,1.15,1.1,contM,p.x+2.6,0.58,p.z+1.6,rand(0,3));
+    for(let k=0;k<3;k++) box(0.55,0.5,0.55,bagM,p.x+rand(-1,1),0.25,p.z+rand(-1,1),rand(0,3),worldGroup,false); });
+  /* バス停の標識（バス運行の目的地） */
+  BUS_ROUTE.forEach(p=>{ signBoard(p.x+3.4,p.z+3,rand(0,TAU),"バス停","#1a6fc4","#ffffff",3.2); });
 }
 
 /* ---- v4: 境目と高低差の構造物（縁石・側溝・ガードレール・橋・切通し・擁壁・歩道橋） ---- */
@@ -3987,15 +4341,108 @@ function startTruck(){
   banner("🚚 配送: 物流センターで荷物を受け取ってください",4200);
   updateJobCard();
 }
+/* ---- v12: 仕事の追加（宅配便・貨物輸送・郵便・ゴミ収集・バス・駅員） ----
+   複数の持ち場を順に回る仕事は stops 配列で統一的に扱う（到着→次へ→最後で精算）。 */
+const JOB_META={ taxi:{icon:"🚕",name:"タクシー"}, truck:{icon:"🚚",name:"配送"}, courier:{icon:"📦",name:"宅配便"},
+  freight:{icon:"🚛",name:"貨物輸送"}, mail:{icon:"✉️",name:"郵便配達"}, garbage:{icon:"🗑️",name:"ゴミ収集"},
+  bus:{icon:"🚌",name:"バス運転手"}, staff:{icon:"🚉",name:"駅員"} };
+function jobDest(){ if(!job) return null;
+  return job.stops? job.stops[job.idx] : (job.stage==="pickup"? job.from : job.to); }
+function chainDist(stops){ let d=0;
+  for(let i=1;i<stops.length;i++) d+=Math.hypot(stops[i].x-stops[i-1].x,stops[i].z-stops[i-1].z); return d; }
+function guardJobStart(needCar){ if(job){ toast("いまの仕事を終えてから受けてね"); return false; }
+  if(needCar&&player.onFoot){ toast("車に乗ってから仕事を受けてね"); return false; } return true; }
+function beginStopsJob(type,stops,color,payFn,bannerMsg,extra){
+  job=Object.assign({type,stops,idx:0,t0:performance.now(),color,finish:payFn},extra||{});
+  setJobTarget(stops[0].x,stops[0].z,color);
+  banner(bannerMsg,4200); updateJobCard();
+}
+function startCourier(){ if(!guardJobStart(true)) return;
+  const pool=PLACES.filter(p=>Math.hypot(p.x-COURIER_CENTER.x,p.z-COURIER_CENTER.z)>90).slice();
+  const chosen=[];
+  while(chosen.length<3&&pool.length) chosen.push(pool.splice(randi(0,pool.length-1),1)[0]);
+  const stops=[{n:"宅配センター（集荷）",x:COURIER_CENTER.x,z:COURIER_CENTER.z,act:"荷物を積む"}]
+    .concat(chosen.map((p,i)=>({n:p.n,x:p.x,z:p.z,act:"配達 "+(i+1)+"件目"})));
+  const d=chainDist(stops);
+  beginStopsJob("courier",stops,0xe08a2e,
+    ()=>({pay:1000+chosen.length*520+d*1.1,label:"宅配便の報酬"}),
+    "📦 宅配便: まず港町の宅配センターで集荷してください");
+}
+function startFreight(hub){ if(!guardJobStart(true)) return;
+  const from=hub||FREIGHT_HUBS.reduce((a,b)=>Math.hypot(b.x-player.x,b.z-player.z)<Math.hypot(a.x-player.x,a.z-player.z)?b:a);
+  const far=FREIGHT_HUBS.filter(h=>h!==from&&Math.hypot(h.x-from.x,h.z-from.z)>600);
+  const to=pick(far.length?far:FREIGHT_HUBS.filter(h=>h!==from));
+  const dist=Math.hypot(to.x-from.x,to.z-from.z);
+  const stops=[{n:from.n,x:from.x,z:from.z,act:"貨物を積む"},{n:to.n,x:to.x,z:to.z,act:"貨物を届ける"}];
+  beginStopsJob("freight",stops,0x37c8f5,
+    ()=>{ const mins=(performance.now()-job.t0)/60000;
+      let pay=8500+dist*8; if(mins<dist/380) pay*=1.2;
+      return {pay,label:"貨物輸送の報酬"}; },
+    "🚛 貨物輸送: 「"+from.n+"」で貨物を積んでください（届け先: "+to.n+"）");
+}
+function startMail(){ if(!guardJobStart(true)) return;
+  const pool=PLACES.filter(p=>Math.hypot(p.x-POST_OFFICE.x,p.z-POST_OFFICE.z)<560).slice();
+  const chosen=[];
+  while(chosen.length<5&&pool.length) chosen.push(pool.splice(randi(0,pool.length-1),1)[0]);
+  const stops=[{n:"島中央郵便局（集荷）",x:POST_OFFICE.x,z:POST_OFFICE.z,act:"郵便物を積む"}]
+    .concat(chosen.map((p,i)=>({n:p.n,x:p.x,z:p.z,act:"配達 "+(i+1)+"通目"})));
+  const d=chainDist(stops);
+  beginStopsJob("mail",stops,0x7ac4ff,
+    ()=>({pay:700+chosen.length*260+d*0.8,label:"郵便配達の報酬"}),
+    "✉️ 郵便配達: 駅前の郵便局で郵便物を受け取ってください");
+}
+function startGarbage(){ if(!guardJobStart(true)) return;
+  const stops=GARBAGE_POINTS.map(p=>({n:p.n,x:p.x,z:p.z,act:"ゴミを回収"}));
+  beginStopsJob("garbage",stops,0x43d97b,
+    ()=>({pay:900+stops.length*480,label:"ゴミ収集の報酬"}),
+    "🗑️ ゴミ収集: 島の集積所を順に回ってください");
+}
+function startBus(){ if(!guardJobStart(true)) return;
+  const stops=BUS_ROUTE.map(p=>({n:p.n,x:p.x,z:p.z,act:"停車して乗降"}));
+  const prev=player.carId;
+  beginStopsJob("bus",stops,0xf7c948,
+    ()=>({pay:1200+stops.length*650,label:"バス運行の報酬"}),
+    "🚌 バス運行: 駅前ロータリーから路線を順に回ってください",{prevCar:prev});
+  setPlayerCar("bus"); toast("🚌 運行用のバスに乗り換えました（仕事が終わると元の車に戻ります）",3200);
+}
+function startStaff(station){ if(job){ toast("いまの仕事を終えてから受けてね"); return; }
+  const st=station||STATIONS.reduce((a,b)=>Math.hypot(b.x-player.x,b.z-player.z)<Math.hypot(a.x-player.x,a.z-player.z)?b:a);
+  const offs=[[0,-6,"改札対応"],[22,2,"券売機サポート"],[-24,4,"忘れ物対応"],[10,16,"駅前広場の案内"],[-12,18,"駐輪場の整理"]];
+  const stops=offs.map(o=>({n:st.n+" ・ "+o[2],x:st.x+o[0],z:st.z+o[1],act:o[2]}));
+  beginStopsJob("staff",stops,0xb48ae0,
+    ()=>({pay:600+stops.length*520,label:"駅員バイト代"}),
+    "🚉 駅員バイト（"+st.n+"）: 駅に着いたら車を降りて、持ち場を順に回ってください");
+}
 function updateJobCard(){
   const card=$("jobCard");
   if(!job){ card.className="chip"; card.style.display="none"; return; }
   card.className="chip on"; card.style.display="block";
+  if(job.stops){ const M=JOB_META[job.type]||{icon:"💼",name:"仕事"};
+    const cur=job.stops[job.idx];
+    card.querySelector(".jt").textContent=M.icon+" "+M.name+`（${Math.min(job.idx+1,job.stops.length)}/${job.stops.length}）`;
+    card.querySelector(".jd").textContent="目的地: "+cur.n+(cur.act?" ・ "+cur.act:"");
+    return; }
   const dest=job.stage==="pickup"? job.from : job.to;
   card.querySelector(".jt").textContent=(job.type==="taxi"?"🚕 タクシー":"🚚 配送")+(job.stage==="pickup"?"（受け取り）":"（お届け）");
   card.querySelector(".jd").textContent="目的地: "+dest.n;
 }
 function jobArrive(){
+  if(job.stops){ // v12: 複数拠点の仕事（到着→次の持ち場→最後で精算）
+    const doneStop=job.stops[job.idx]; job.idx++;
+    if(job.idx>=job.stops.length){
+      const r=job.finish? job.finish() : {pay:1000,label:"報酬"};
+      const pay=Math.round(r.pay/10)*10;
+      S.money+=pay; S.jobsDone++; S.earned+=pay; saveGame();
+      banner("💴 "+r.label+" "+fmtYen(pay)+" を受け取りました！",4200);
+      toast("所持金 "+fmtYen(S.money),2600);
+      if(job.prevCar) setPlayerCar(job.prevCar);
+      job=null; clearJobTarget(); updateJobCard(); refreshMoney(); return;
+    }
+    const M=JOB_META[job.type]||{icon:"💼"};
+    banner(M.icon+" 「"+doneStop.n+"」完了 → 次は「"+job.stops[job.idx].n+"」",3400);
+    setJobTarget(job.stops[job.idx].x,job.stops[job.idx].z, job.color||0x37c8f5);
+    updateJobCard(); return;
+  }
   const dest=job.stage==="pickup"? job.from : job.to;
   if(job.stage==="pickup"){
     job.stage="drop";
@@ -4019,10 +4466,11 @@ function jobArrive(){
   job=null; clearJobTarget(); updateJobCard(); refreshMoney();
 }
 function cancelJob(){ if(job&&job.passengerMesh) scene.remove(job.passengerMesh);
+  if(job&&job.prevCar) setPlayerCar(job.prevCar);
   job=null; clearJobTarget(); updateJobCard(); banner("",0); toast("仕事をキャンセルしました"); }
 function updateJob(dt){
   if(!job) { $("navArrow").className=""; return; }
-  const dest=job.stage==="pickup"? job.from : job.to;
+  const dest=jobDest();
   const d=Math.hypot(dest.x-player.x,dest.z-player.z);
   $("jobCard").querySelector(".jdist").textContent= d>=1000? (d/1000).toFixed(2)+" km" : Math.round(d)+" m";
   const nav=$("navArrow"); nav.className="on";
@@ -4031,7 +4479,10 @@ function updateJob(dt){
   let rel=targetAng-camAng;
   nav.style.transform=`translateX(-50%) rotate(${-rel}rad)`; // 方位差+は画面の左（反時計回り）なので符号反転（旧: 左右逆を指していた）
   if(jobBeacon){ jobBeacon.children[1].rotation.z+=dt*1.4; jobBeacon.position.y=Math.sin(performance.now()/300)*0.15; }
-  if(d<9 && Math.abs(player.speed)<0.6 && !player.onFoot){ job._stay=(job._stay||0)+dt;
+  const arrived = job.type==="staff"
+    ? (player.onFoot && (player.walkSpeed||0)<0.9 && d<6.5)   // 駅員は徒歩業務
+    : (d<9 && Math.abs(player.speed)<0.6 && !player.onFoot);
+  if(arrived){ job._stay=(job._stay||0)+dt;
     if(job._stay>0.7){ job._stay=0; jobArrive(); } }
   else job._stay=0;
 }
@@ -4063,6 +4514,8 @@ function checkInteract(){
       fn(){ toast("🏠 おかえりなさい。ベッドで寝ると朝になるよ",2200); } };
     else if(P(HOME.x+11,HOME.z+6.5)<4) nearAction={ label:"🏠 ガレージ",
       fn(){ openMenu("garage"); } };
+    else if(!job&&STATIONS.some(st=>P(st.x,st.z)<17)){ const st=STATIONS.find(st=>P(st.x,st.z)<17);
+      nearAction={ label:"🚉 駅員のバイトを受ける（"+st.n+"）", fn(){ startStaff(st); } }; }
     else for(const sp of SHOP_SPOTS){ if(P(sp.x,sp.z)<4.6){ const nm=sp.name;
       nearAction={ label:"🏪 "+nm, fn(){ toast("🏪 「"+nm+"」に立ち寄った（営業中）",2000); } }; break; } }
     showInteract(); return;
@@ -4078,6 +4531,10 @@ function checkInteract(){
   if(P(DEALER.x,DEALER.z+8)<14) nearAction={ label:"🚗 ディーラーを見る", fn(){ openMenu("dealer"); } };
   if(P(HOME.x+11,HOME.z+9)<10) nearAction={ label:"🏠 ガレージ（車の変更）", fn(){ openMenu("garage"); } };
   if(P(LOGISTICS.x,LOGISTICS.z)<13&&!job) nearAction={ label:"🚚 配送の仕事を受ける", fn(){ startTruck(); } };
+  if(P(COURIER_CENTER.x,COURIER_CENTER.z)<13&&!job) nearAction={ label:"📦 宅配便の仕事を受ける", fn(){ startCourier(); } };
+  if(P(POST_OFFICE.x,POST_OFFICE.z)<11&&!job) nearAction={ label:"✉️ 郵便配達の仕事を受ける", fn(){ startMail(); } };
+  FREIGHT_HUBS.forEach(hb=>{ if(P(hb.x,hb.z)<14&&!job) nearAction={ label:"🚛 貨物輸送の仕事を受ける", fn(){ startFreight(hb); } }; });
+  if(P(606,-30)<12&&!job) nearAction={ label:"🚌 バス運転手の仕事を受ける", fn(){ startBus(); } };
   showInteract();
 }
 /* ================= メニュー ================= */
@@ -4108,11 +4565,19 @@ function renderMenu(){
         ${owned?`<button disabled>所有済み</button>`:`<button data-buy="${id}">${fmtYen(c.price)}</button>`}</div>`; });
   }
   if(menuTab==="jobs"){
-    h+=`<div class="carItem"><div class="grow"><div class="nm">🚕 タクシー</div><div class="spec">客を拾って目的地へ。初乗り＋距離運賃、速く安全だとチップ。</div></div>
-      <button data-job="taxi" ${job?"disabled":""}>仕事を受ける</button></div>
-      <div class="carItem"><div class="grow"><div class="nm">🚚 トラック配送</div><div class="spec">物流センター（港町）で荷物を受け取り島内へ配送。距離報酬＋早着ボーナス。</div></div>
-      <button data-job="truck" ${job?"disabled":""}>仕事を受ける</button></div>
-      ${job?`<button data-job="cancel">いまの仕事をキャンセル</button>`:""}
+    const JOB_MENU=[
+      ["taxi","🚕 タクシー","客を拾って目的地へ。初乗り＋距離運賃、速く安全だとチップ。"],
+      ["truck","🚚 トラック配送","物流センター（港町）で荷物を受け取り島内へ配送。距離報酬＋早着ボーナス。"],
+      ["courier","📦 宅配便の配達","港町の宅配センターで集荷し、3軒を回って配達。1件ごとの配達料＋距離。"],
+      ["freight","🚛 貨物輸送","港・工業地帯・メトロ・北の町の貨物拠点どうしを長距離輸送。高額報酬＋早着ボーナス。"],
+      ["mail","✉️ 郵便配達","駅前の郵便局で集荷し、市街地の5か所へ配達。短距離を数多く回る仕事。"],
+      ["garbage","🗑️ ゴミ収集","島の集積所6か所を順に回って回収。街の清潔を守る仕事。"],
+      ["bus","🚌 バス運転手","運行用のバスに乗り換え、駅前→小学校前→公園→市役所→港町の路線を運行。"],
+      ["staff","🚉 駅員の仕事","駅で降りて徒歩業務。改札・券売機・忘れ物・案内・駐輪場の5つの持ち場を回る。駅でも受付可。"],
+    ];
+    JOB_MENU.forEach(jm=>{ h+=`<div class="carItem"><div class="grow"><div class="nm">${jm[1]}</div><div class="spec">${jm[2]}</div></div>
+      <button data-job="${jm[0]}" ${job?"disabled":""}>仕事を受ける</button></div>`; });
+    h+=`${job?`<button data-job="cancel">いまの仕事をキャンセル</button>`:""}
       <p class="small">累計の稼ぎ: ${fmtYen(S.earned)} ／ 完了 ${S.jobsDone}件</p>`;
   }
   if(menuTab==="online"){
@@ -4139,7 +4604,10 @@ function renderMenu(){
   el.querySelectorAll("[data-buy]").forEach(b=>b.onclick=()=>buyCar(b.dataset.buy));
   el.querySelectorAll("[data-drive]").forEach(b=>b.onclick=()=>{ switchCar(b.dataset.drive); renderMenu(); });
   el.querySelectorAll("[data-job]").forEach(b=>b.onclick=()=>{ const j=b.dataset.job;
-    if(j==="cancel") cancelJob(); else if(j==="taxi") startTaxi(); else startTruck(); closeMenu(); });
+    if(j==="cancel"){ cancelJob(); renderMenu(); return; }
+    const F={taxi:startTaxi,truck:startTruck,courier:startCourier,freight:startFreight,mail:startMail,
+      garbage:startGarbage,bus:startBus,staff:startStaff}[j];
+    if(F){ F(); if(job) closeMenu(); else renderMenu(); } });
   el.querySelectorAll("[data-wx]").forEach(b=>b.onclick=()=>{ weather=b.dataset.wx; renderMenu(); toast("天候: "+b.textContent); });
   el.querySelectorAll("[data-time]").forEach(b=>b.onclick=()=>{ clockState.t=parseFloat(b.dataset.time); });
   const cc=$("carColor"); if(cc) cc.oninput=()=>{ if(!S.carColors)S.carColors={};
@@ -4187,7 +4655,7 @@ function drawMinimap(){
   mm.fillStyle="#ffffff";
   traffic.forEach(c=>{ mm.beginPath(); mm.arc(X(c.x),Z(c.z),2,0,TAU); mm.fill(); });
   // 目標
-  if(job){ const dest=job.stage==="pickup"?job.from:job.to;
+  if(job){ const dest=jobDest();
     mm.fillStyle="#37c8f5"; mm.beginPath(); mm.arc(X(dest.x),Z(dest.z),5,0,TAU); mm.fill();
     mm.strokeStyle="#fff"; mm.lineWidth=1.6; mm.stroke(); }
   // 自宅・GS・ディーラー
@@ -4205,7 +4673,8 @@ function drawMinimap(){
   mm.fillStyle="rgba(255,255,255,.75)"; mm.font="bold 12px sans-serif"; mm.fillText("N ↑",8,16);
   if(mmFull){ mm.fillStyle="rgba(255,255,255,.85)"; mm.font="bold 11px sans-serif";
     mm.fillText("全体図",8,32); mm.fillText("メトロ",204,168); mm.fillText("北の町",102,70);
-    mm.fillText("市街地",122,196); mm.fillText("港町",126,240); mm.fillText("東ビーチ",212,208); }
+    mm.fillText("市街地",122,196); mm.fillText("港町",126,240); mm.fillText("東ビーチ",212,208);
+    mm.fillText("シーサイド",22,272); }
 }
 /* ================= オンライン（PeerJS） ================= */
 const online={ peer:null, conn:null, room:null, isHost:false, state:"未接続", logLines:[], seq:0, verWarned:false };
@@ -4395,6 +4864,8 @@ function hudTick(){
     if(player.x>-70&&player.x<115&&player.z>415&&player.z<625) return "西裏町";
     if(player.x>=1300&&player.z>=-360&&player.z<=260) return "メトロシティ";
     if(player.x>=1500&&player.z>260) return "東ビーチ";
+    if(player.x<-900&&player.z>950) return "シーサイドタウン";
+    if(player.x<-350&&player.x>-1000&&player.z>-320&&player.z<320) return "西郊・島内線沿線";
     if(player.z<=-1380) return "北の町";
     if(player.z<-900&&player.x<450) return "北の峠";
     if(player.z>580) return "港町"; if(player.x<-160) return "田舎・集落";
@@ -4422,6 +4893,7 @@ function loop(ts){
   updatePeds(dt,time);
   updateSmoke(time);
   updateTurbines(dt);
+  updateTrain(dt);
   updateLights();
   updateJob(dt);
   updateSky();
