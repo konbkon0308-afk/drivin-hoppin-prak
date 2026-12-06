@@ -127,7 +127,7 @@
   </div>
   <div id="hudTopRight">
     <canvas id="minimap" width="296" height="296"></canvas>
-    <div class="chip" id="verChip">Drivin' hoppin' prak ・ バージョン 12</div>
+    <div class="chip" id="verChip">Drivin' hoppin' prak ・ バージョン 13</div>
   </div>
   <button id="menuBtn">☰ メニュー</button>
   <div class="chip" id="banner"></div>
@@ -151,7 +151,7 @@
 <div class="screen on" id="titleScreen">
   <div class="card" id="titleCard">
     <div id="gameTitle">Drivin' hoppin' prak</div>
-    <div class="subtitle">島の街を生きるドライブ生活 ― 家・仕事・買い物・相棒とのドライブ<br>バージョン 12</div>
+    <div class="subtitle">島の街を生きるドライブ生活 ― 家・仕事・買い物・相棒とのドライブ<br>バージョン 13</div>
     <div class="row" style="justify-content:center; margin-bottom:10px;">
       <input id="nameInput" placeholder="ドライバー名" maxlength="10" style="width:170px; text-align:center;" />
     </div>
@@ -166,6 +166,7 @@
     </div>
     <div class="row" style="margin-top:8px;">
       <div class="chip grow" id="roomInfo" style="text-align:center;">オンライン未接続</div>
+      <button id="reconnectBtn">🔄 再接続</button>
     </div>
     <div class="small" style="text-align:left; margin-top:8px;">
       部屋を作ると4文字コードが出ます。相手はそのコードで参加。接続が揺れても自動でつなぎ直します。<br>
@@ -185,6 +186,7 @@
       <button data-tab="dealer">🚗 ディーラー</button>
       <button data-tab="jobs">💼 仕事</button>
       <button data-tab="online">👥 オンライン</button>
+      <button data-tab="rules">📖 ルールブック</button>
       <button data-tab="world">🌤 街の設定</button>
     </div>
     <div id="tabBody"></div>
@@ -214,7 +216,12 @@
 <script>
 "use strict";
 /* =====================================================================
-   Drivin' hoppin' prak  バージョン 12
+   Drivin' hoppin' prak  バージョン 13
+   v13: 道路の実データ点検で見つけた不具合を修正（ノードの無い交差7か所を交差点化、
+        ジャンクションの二重に重なった高速本線を1本化、西の高速の丘越え区間を造成）/
+        オンライン再接続まわりを強化（PeerJS予備CDN・自動再接続・応答監視・再接続ボタン）/
+        全エリアに地名（時計表示・全体地図・現地看板で共用）/ 全体地図を作り込み
+        （地名ラベル・鉄道路線と駅・GS・仕事の目的地）/ メニューにルールブック追加
    v12: 仕事を一気に6種追加（宅配便/貨物輸送/駅員/バス/郵便/ゴミ収集）/
         マップ約2倍化（南西に計画都市シーサイドタウン＋鉄道「島内線」3駅・運行列車・踏切）/
         道路を構造化（ラインはテクスチャから分離して標示リボン化、歩道は嵩上げ＋縁石、
@@ -228,7 +235,7 @@
    v8: 運転中は自動追従カメラ（徒歩は手動のまま）/ 白いピラミッド山を廃止し
        自然な稜線の山並みに作り替え / 平原を田畑・林・集落で埋めて殺風景を解消
    ===================================================================== */
-const VERSION = "12";
+const VERSION = "13";
 const SAVE_KEY = "dhp_save_v1", SAVE_BAK = "dhp_save_v1_backup";
 const $ = id => document.getElementById(id);
 const clamp=(v,a,b)=>v<a?a:(v>b?b:v);
@@ -330,7 +337,7 @@ edge(gridId["2,0"],cn1,{w:10,side:true}); edge(gridId["4,0"],cn2,{w:10,side:true
 /* 高速 EW (z=-300) */
 const hwW=nodeAt(-900,-300), hw1=nodeAt(-500,-300), hw2=nodeAt(0,-300), hw3=nodeAt(420,-300), hw4=nodeAt(660,-300), hwE=nodeAt(980,-300);
 edge(hwW,hw1,{w:15,type:"hwy"}); edge(hw1,hw2,{w:15,type:"hwy"}); edge(hw2,hw3,{w:15,type:"hwy"});
-edge(hw3,hw4,{w:15,type:"hwy"}); edge(hw4,hwE,{w:15,type:"hwy"});
+edge(hw3,hw4,{w:15,type:"hwy"}); // v13: hw4→hwE直通はジャンクション経由(hw4→jc→hwE)と二重に重なっていたので廃止
 edge(cn1,hw3,{w:11,type:"rural"}); edge(cn2,hw4,{w:11,type:"rural"});
 /* 高速 NS (x=880) とジャンクション */
 const ns1=nodeAt(880,-40), ns2=nodeAt(880,260), ns3=nodeAt(880,560), ns4=nodeAt(880,830);
@@ -623,6 +630,82 @@ const GARBAGE_POINTS=[
 const BUS_ROUTE=[
   {n:"駅前ロータリー",x:606,z:-38},{n:"島小学校前",x:300,z:128},{n:"中央公園前",x:478,z:118},
   {n:"市役所前",x:420,z:196},{n:"港町商店街",x:300,z:640}];
+/* ================= v13: 地名（エリア定義。全エリアに名前を持たせ、時計表示・全体地図・現地看板で共用） ================= */
+const AREAS=[
+  {n:"市街地",x:420,z:120,r:330,big:1},
+  {n:"中央駅・駅前",x:600,z:-64,r:100},
+  {n:"住宅街（自宅）",x:110,z:190,r:130},
+  {n:"港町",x:420,z:600,r:270,big:1},
+  {n:"港湾・物流センター",x:480,z:690,r:120},
+  {n:"西裏町",x:0,z:520,r:115},
+  {n:"中央農地",x:150,z:470,r:170},
+  {n:"西の集落",x:-790,z:90,r:200},
+  {n:"川沿いの農地・集落",x:-430,z:0,r:240},
+  {n:"西の山道",x:-770,z:-320,r:220},
+  {n:"北の集落",x:0,z:-600,r:210},
+  {n:"高台住宅地",x:250,z:-760,r:180},
+  {n:"東ニュータウン",x:1047,z:110,r:215,big:1},
+  {n:"東の岬・灯台",x:995,z:748,r:140},
+  {n:"南岬",x:330,z:880,r:240},
+  {n:"メトロシティ",x:1560,z:-40,r:340,big:1},
+  {n:"東ビーチリゾート",x:1770,z:490,r:270,big:1},
+  {n:"北の峠",x:30,z:-1080,r:340},
+  {n:"きたまち（北の町）",x:60,z:-1560,r:310,big:1},
+  {n:"北の展望台",x:-390,z:-1665,r:95},
+  {n:"シーサイドタウン",x:-1240,z:1300,r:310,big:1},
+  {n:"シーサイド駅前",x:-1395,z:1128,r:115},
+  {n:"シーサイド工業団地",x:-1055,z:1500,r:140},
+  {n:"西郊駅・西の郊外",x:-200,z:-110,r:180},
+  {n:"南海岸ドライブ",x:-160,z:1210,r:270},
+  {n:"西海岸ドライブ",x:-920,z:860,r:250},
+];
+function areaNameAt(x,z){ let best=null,bs=1e9;
+  for(const a of AREAS){ const s=Math.hypot(x-a.x,z-a.z)/a.r; if(s<bs){bs=s;best=a;} }
+  if(!best) return "市街地";
+  if(bs<=1) return best.n; if(bs<=1.45) return best.n+"付近"; return "島のドライブ中"; }
+/* ================= v13: 道路の交差点検（ノードの無い交差＝リボン同士が重なる「おかしい道路」を全て交差点化する） ================= */
+FLAT_DISCS.push([-560,-300,85],[-700,-300,85],[-830,-300,85]); // v13: 西の高速が丘を越えていた区間をベンチ状に造成
+function segCrossP(ax,az,bx,bz,cx,cz,dx,dz){ const rx=bx-ax,rz=bz-az,sx=dx-cx,sz=dz-cz;
+  const den=rx*sz-rz*sx; if(Math.abs(den)<1e-9) return null;
+  const t=((cx-ax)*sz-(cz-az)*sx)/den, u=((cx-ax)*rz-(cz-az)*rx)/den;
+  if(t>0.02&&t<0.98&&u>0.02&&u<0.98) return {x:ax+rx*t,z:az+rz*t}; return null; }
+function distAlong(pts,x,z){ let d=0,total=0,best=1e9,bd=0;
+  for(let i=1;i<pts.length;i++){ const a=pts[i-1],b=pts[i]; const L=Math.hypot(b[0]-a[0],b[1]-a[1]); total+=L;
+    const dd=segDistP(x,z,a[0],a[1],b[0],b[1]); if(dd<best){best=dd;bd=d+Math.hypot(x-a[0],z-a[1]);} d+=L; }
+  return {fromStart:bd,total}; }
+function splitEdgeAt(e,x,z){
+  const pts=edgePts(e);
+  let bi=1,bd=1e9;
+  for(let i=1;i<pts.length;i++){ const d=segDistP(x,z,pts[i-1][0],pts[i-1][1],pts[i][0],pts[i][1]); if(d<bd){bd=d;bi=i;} }
+  const clean=a=>a.filter((p,i)=>i===0||Math.hypot(p[0]-a[i-1][0],p[1]-a[i-1][1])>0.6);
+  const head=clean(pts.slice(0,bi).concat([[x,z]])), tail=clean([[x,z]].concat(pts.slice(bi)));
+  const nid=nodeAt(x,z);
+  EDGES.splice(EDGES.indexOf(e),1);
+  [e.a,e.b].forEach(o=>{ const n=NODES[o]; const ix=n.edges.indexOf(e); if(ix>=0) n.edges.splice(ix,1); });
+  const base={w:e.w,type:e.type,side:e.side,light:e.light,sub:e.sub};
+  edge(e.a,nid,Object.assign({},base,{pts:e.pts?head:null}));
+  edge(nid,e.b,Object.assign({},base,{pts:e.pts?tail:null}));
+}
+function fixRoadCrossings(){
+  for(let iter=0;iter<30;iter++){
+    let done=false;
+    outer: for(let i=0;i<EDGES.length;i++) for(let j=i+1;j<EDGES.length;j++){
+      const A=EDGES[i],B=EDGES[j];
+      if(A.a===B.a||A.a===B.b||A.b===B.a||A.b===B.b) continue;
+      const pa=edgePts(A),pb=edgePts(B);
+      for(let s=1;s<pa.length;s++) for(let t=1;t<pb.length;t++){
+        const hit=segCrossP(pa[s-1][0],pa[s-1][1],pa[s][0],pa[s][1],pb[t-1][0],pb[t-1][1],pb[t][0],pb[t][1]);
+        if(!hit) continue;
+        const da=distAlong(pa,hit.x,hit.z), db=distAlong(pb,hit.x,hit.z);
+        if(da.fromStart<9||da.total-da.fromStart<9||db.fromStart<9||db.total-db.fromStart<9) continue;
+        splitEdgeAt(A,hit.x,hit.z); splitEdgeAt(B,hit.x,hit.z);
+        done=true; break outer;
+      }
+    }
+    if(!done) break;
+  }
+}
+fixRoadCrossings();
 </script>
 <script>
 "use strict";
@@ -3564,7 +3647,7 @@ function buildLifeScenes(){
 }
 function buildSigns(){
   function signPost(x,z,ry,text,bg,fg,w){
-    const g=new THREE.Group(); g.position.set(x,0,z); g.rotation.y=ry||0;
+    const g=new THREE.Group(); g.position.set(x,groundH(x,z),z); g.rotation.y=ry||0; // v13: 坂の途中でも看板が埋まらないよう地形の高さに合わせる
     const pole=new THREE.Mesh(new THREE.CylinderGeometry(.08,.08,3.4,6),new THREE.MeshLambertMaterial({color:0x555a60}));
     pole.position.y=1.7; g.add(pole);
     const board=new THREE.Mesh(new THREE.PlaneGeometry(w||7,1.75),
@@ -3598,6 +3681,21 @@ function buildSigns(){
   const lg=new THREE.MeshLambertMaterial({map:facadeTexture("#8a9298","#33424e",.2).map});
   box(44,11,22,lg,LOGISTICS.x,5.5,LOGISTICS.z+22,0);
   colliders.push({x:LOGISTICS.x,z:LOGISTICS.z+22,hw:22.5,hd:11.5});
+  /* v13: 地名看板（拡張エリアにも現地で地名が分かるように、入口の道路脇に立てる） */
+  signPost(1330,-60,-Math.PI/2,"メトロシティ","#37424e","#ffffff",9);
+  signPost(300,-1500,0.7,"きたまち","#37424e","#ffffff",8);
+  signPost(170,-862,0,"北の峠","#4a6741","#ffffff",7);
+  signPost(1836,392,2.6,"東ビーチ","#1a6fc4","#ffffff",8);
+  signPost(-1106,1006,2.4,"シーサイドタウン","#37424e","#ffffff",10);
+  signPost(-1380,1172,0,"シーサイド駅","#37424e","#ffffff",8);
+  signPost(-1052,1446,0,"シーサイド工業団地","#5a4632","#f2e3c8",10);
+  signPost(-200,-64,Math.PI,"西郊駅","#37424e","#ffffff",6);
+  signPost(644,-128,Math.PI,"中央駅","#37424e","#ffffff",6);
+  signPost(952,-24,-Math.PI/2,"東ニュータウン","#37424e","#ffffff",9);
+  signPost(398,906,0.5,"南岬","#4a6741","#ffffff",6);
+  signPost(52,-664,-0.7,"高台住宅地","#37424e","#ffffff",8);
+  signPost(-706,26,1.2,"西の集落","#4a6741","#ffffff",7);
+  signPost(-1012,946,2.2,"西海岸ドライブ","#1a6fc4","#ffffff",9);
 }
 </script>
 <script>
@@ -4586,8 +4684,41 @@ function renderMenu(){
       <input id="mCode" placeholder="4文字コード" maxlength="4" style="width:120px;text-transform:uppercase;text-align:center;">
       <button class="blue grow" id="mJoin">参加する</button></div>
       <div class="chip" id="mRoom" style="margin-top:8px; text-align:center;">${online.room? "部屋コード: "+online.room : "未接続"}</div>
-      <p class="small">相手の車はリアルタイムで表示されます。バージョンが違っても切断せず、警告だけ出します。</p>
+      <div class="row" style="margin-top:8px;"><button class="grow" id="mReconnect">🔄 再接続する（同じコードでつなぎ直す）</button></div>
+      <p class="small">相手の車はリアルタイムで表示されます。バージョンが違っても切断せず、警告だけ出します。回線が揺れた時は自動でつなぎ直します。下の通信ログで状態を確認できます。</p>
       <div class="log" id="mLog"></div>`;
+  }
+  if(menuTab==="rules"){
+    h+=`<h3>📖 このゲームについて</h3>
+      <p class="small">島に暮らして、運転を楽しむドライブ生活ゲームです。決まったクリア条件はなく、仕事でお金を稼いで車を買い替え、都会・田舎町・港町・峠・ビーチを自由に走るのが目的です。セーブは自動で、この端末・このブラウザに保存されます。</p>
+      <h3>🎮 操作と運転</h3>
+      <p class="small">スマホ: 画面のペダル（アクセル/ブレーキ）と ◀ ▶ ボタン、Rボタンでバック。キーボード: W/↑ アクセル、S/↓ ブレーキ、A D ステアリング、Space ブレーキ、C 視点、F 降りる/乗る、M メニュー。運転中は視点が車の後ろへ自動で追従し、ドラッグ中だけ見回せます。信号のある交差点では信号が変わります。ぶつかると減速するので安全運転で。</p>
+      <h3>⛽ 燃料</h3>
+      <p class="small">燃料は走ると減ります。島内10か所のガソリンスタンド（地図の ⛽）に近づくと「給油する」ボタンが出て、満タン分を ¥172/L で購入します。ガス欠になっても完全には止まらず、約12km/hの低速で最寄りのスタンドまで走れます（燃料表示が赤く点滅します）。長距離の仕事の前に給油しておくのがおすすめです。</p>
+      <h3>🗺 地図</h3>
+      <p class="small">右上のミニマップをタップすると全体地図に切り替わります。地名・道路・鉄道路線と駅（🚉）・GS（⛽）・自宅（🏠）・ディーラー（🚗）が表示され、仕事中は目的地が青い丸で示されます。画面上の青い矢印と仕事カードの距離も目的地を指します。左上の時計には今いる場所の地名が出ます。</p>
+      <h3>💼 仕事の受け方（共通）</h3>
+      <p class="small">仕事はメニューの「💼 仕事」タブからいつでも受けられます（タクシー以外は現地の拠点でも受付可）。受けられるのは1件ずつで、途中でやめたい時は仕事タブの「キャンセル」から。目的地では光の柱が立ち、画面の矢印が方向を示します。到着は「目的地で停車して少し待つ」が条件です（駅員だけは徒歩で持ち場に立ち止まります）。報酬は最後の持ち場に着いた時点でまとめて支払われます。</p>
+      <h3>🚕 タクシー</h3>
+      <p class="small">受け方: 仕事タブから受付（車に乗った状態で）。進め方: 指定された場所で客を拾い、目的地まで送ります。報酬: ¥730＋距離×2.6円。早く着くほどチップが増えます（最大 約¥900）。</p>
+      <h3>🚚 トラック配送</h3>
+      <p class="small">受け方: 仕事タブ、または港町の物流センター前で受付。進め方: 物流センターで荷物を受け取り、指定の届け先へ。報酬: ¥3,800＋距離×7.5円。目安時間より早いと1.25倍の早着ボーナス。</p>
+      <h3>📦 宅配便の配達</h3>
+      <p class="small">受け方: 仕事タブ、または港町の宅配センター前で受付。進め方: センターで集荷してから、島内の3軒を順に回ります。報酬: ¥1,000＋1件¥520＋全行程の距離×1.1円。</p>
+      <h3>🚛 貨物輸送</h3>
+      <p class="small">受け方: 仕事タブ、または貨物拠点（港・貨物ターミナル／シーサイド工業団地／メトロ物流センター／北の町・道の駅貨物所）の前で受付。進め方: 受けた拠点で貨物を積み、600m以上離れた別の拠点へ長距離輸送します。報酬: ¥8,500＋距離×8円。早いと1.2倍。いちばん高額な仕事です。</p>
+      <h3>✉️ 郵便配達</h3>
+      <p class="small">受け方: 仕事タブ、または駅前の島中央郵便局前で受付。進め方: 郵便局で集荷し、市街地周辺の5か所へ配達します。報酬: ¥700＋1通¥260＋距離×0.8円。短距離を数多く回る仕事です。</p>
+      <h3>🗑️ ゴミ収集</h3>
+      <p class="small">受け方: 仕事タブから受付。進め方: 島の集積所6か所（市街地2か所・住宅街・港町・東ニュータウン・北の町）を順に回って回収します。報酬: ¥900＋1か所¥480（6か所すべてで ¥3,780）。</p>
+      <h3>🚌 バス運転手</h3>
+      <p class="small">受け方: 仕事タブ、または中央駅前の駅前ロータリーで受付。進め方: 運行用のバスに自動で乗り換わり、駅前ロータリー→島小学校前→中央公園前→市役所前→港町商店街の5停留所を順に停車します。報酬: ¥1,200＋1停留所¥650（全運行で ¥4,450）。仕事が終わると元の車に戻ります。</p>
+      <h3>🚉 駅員の仕事</h3>
+      <p class="small">受け方: 仕事タブ、または駅（中央駅・西郊駅・シーサイド駅）の近くで車を降りると受付ボタンが出ます。進め方: 駅で車を降りて、改札・券売機・忘れ物・案内・駐輪場の5つの持ち場を徒歩で順に回ります（各持ち場で立ち止まると完了）。報酬: ¥600＋1持ち場¥520（全持ち場で ¥3,200）。</p>
+      <h3>🏠 暮らし</h3>
+      <p class="small">自宅ではベッドで寝ると朝7時になります（時刻は自動でも流れ、1日は約24分）。車はガレージ/ディーラーで購入・乗り換え・色変更ができます。天気はメニュー「🌤 街の設定」で変更できます。</p>
+      <h3>👥 オンライン</h3>
+      <p class="small">タイトル画面かオンラインタブで「部屋を作る」と4文字コードが出ます。相手はそのコードで「参加する」を押せば同じ街を一緒に走れます。バージョンが違っても切断せず警告だけ出ます。つながらない時は通信ログを見て、「🔄 再接続する」ボタンを押してください（ホスト側は相手が参加するまで部屋を開いたまま待ってください）。</p>`;
   }
   if(menuTab==="world"){
     h+=`<h3>🌤 天候</h3><div class="row">
@@ -4615,6 +4746,7 @@ function renderMenu(){
   const mh=$("mHost"), mj=$("mJoin");
   if(mh) mh.onclick=()=>{ hostRoom(); syncOnlineUI(); };
   if(mj) mj.onclick=()=>{ joinRoom($("mCode").value); syncOnlineUI(); };
+  const mrc=$("mReconnect"); if(mrc) mrc.onclick=()=>{ reconnectOnline(); renderMenu(); };
   const ml=$("mLog"); if(ml) ml.textContent=online.logLines.join("\n");
 }
 function buyCar(id){
@@ -4635,49 +4767,70 @@ let mmFull=false; // v10: ミニマップ全体図モード（タップで切替
 $("minimap").addEventListener("click",()=>{ mmFull=!mmFull; });
 function drawMinimap(){
   const W=296, cx=W/2, cy=W/2;
-  const scale= mmFull? 0.066 : 0.16; // 周辺図: 約±925m / 全体図: 島全体（約±2240m）
-  const ox= mmFull? 400 : player.x, oz= mmFull? -490 : player.z;
+  /* v13: 全体図は島全体（中心 300,-160 / 半径 約2250m）が入る縮尺にし、地名・鉄道・駅・主要施設まで描く */
+  const scale= mmFull? 0.065 : 0.16; // 周辺図: 約±925m / 全体図: 島全体
+  const ox= mmFull? 300 : player.x, oz= mmFull? -160 : player.z;
   mm.fillStyle="#0d1a14"; mm.fillRect(0,0,W,W);
   mm.save(); mm.translate(cx,cy);
   const X=x=>(x-ox)*scale, Z=z=>(z-oz)*scale;
+  const inView=(x,z,m)=>{ const vx=X(x),vz=Z(z); return vx>-cx-m&&vx<cx+m&&vz>-cy-m&&vz<cy+m; };
   // 島
   mm.fillStyle="#3d6034"; mm.beginPath();
-  for(let i=0;i<=60;i++){ const th=i/60*TAU, r=islandR(th);
+  for(let i=0;i<=72;i++){ const th=i/72*TAU, r=islandR(th);
     const vx=X(Math.cos(th)*r), vz=Z(Math.sin(th)*r); i?mm.lineTo(vx,vz):mm.moveTo(vx,vz); }
   mm.fill();
   // 川
-  mm.strokeStyle="#33688c"; mm.lineWidth=4; mm.beginPath();
+  mm.strokeStyle="#33688c"; mm.lineWidth=mmFull?2.5:4; mm.beginPath();
   RIVER.forEach((p,i)=>{ i?mm.lineTo(X(p[0]),Z(p[1])):mm.moveTo(X(p[0]),Z(p[1])); }); mm.stroke();
-  // 道路
-  EDGES.forEach(e=>{ mm.strokeStyle=e.type==="hwy"?"#e8b23a":"#c8ccd0"; mm.lineWidth=e.type==="hwy"?3.4:2;
+  // 鉄道「島内線」（v13: 路線と駅を地図に描く）
+  mm.strokeStyle="#9aa4ae"; mm.lineWidth=mmFull?1.6:2.4; mm.setLineDash([5,3]); mm.beginPath();
+  RAIL_PTS.forEach((p,i)=>{ i?mm.lineTo(X(p[0]),Z(p[1])):mm.moveTo(X(p[0]),Z(p[1])); }); mm.stroke(); mm.setLineDash([]);
+  // 道路（全体図では高速を太く、市街路は細く）
+  EDGES.forEach(e=>{ mm.strokeStyle=e.type==="hwy"?"#e8b23a":(e.type==="rural"?"#aeb6ba":"#d4d8da");
+    mm.lineWidth=e.type==="hwy"?(mmFull?2.6:3.4):(mmFull?1.1:2);
     const p=edgePts(e); mm.beginPath(); p.forEach((q,i)=>{ i?mm.lineTo(X(q[0]),Z(q[1])):mm.moveTo(X(q[0]),Z(q[1])); }); mm.stroke(); });
+  // 地名ラベル（v13: AREAS定義から描く。全体図は全地名、周辺図は近くの地名だけ）
+  mm.textAlign="center";
+  AREAS.forEach(a=>{ if(!mmFull&&!inView(a.x,a.z,30)) return;
+    if(mmFull&&!a.big&&Math.hypot(player.x-a.x,player.z-a.z)>900&&a.r<150) return; // 全体図の小地名は近場だけにして混雑を避ける
+    mm.font=(a.big?"bold 11.5px":"9.5px")+" sans-serif";
+    mm.fillStyle="rgba(6,12,8,.55)"; mm.fillText(a.n,X(a.x)+0.7,Z(a.z)+0.7);
+    mm.fillStyle=a.big?"#ffffff":"rgba(255,255,255,.82)"; mm.fillText(a.n,X(a.x),Z(a.z)); });
   // 交通
   mm.fillStyle="#ffffff";
   traffic.forEach(c=>{ mm.beginPath(); mm.arc(X(c.x),Z(c.z),2,0,TAU); mm.fill(); });
-  // 目標
+  // 目標（仕事の目的地: 点滅リング＋名前）
   if(job){ const dest=jobDest();
-    mm.fillStyle="#37c8f5"; mm.beginPath(); mm.arc(X(dest.x),Z(dest.z),5,0,TAU); mm.fill();
-    mm.strokeStyle="#fff"; mm.lineWidth=1.6; mm.stroke(); }
-  // 自宅・GS・ディーラー
-  mm.font="11px sans-serif"; mm.fillStyle="#ffb340"; mm.fillText("🏠",X(HOME.x)-6,Z(HOME.z)+4);
-  mm.fillStyle="#ff8a7a"; GAS_STATIONS.forEach(g=>mm.fillText("⛽",X(g.x)-6,Z(g.z)+4));
-  mm.fillStyle="#7ac4ff"; mm.fillText("🚗",X(DEALER.x)-6,Z(DEALER.z)+4);
+    if(dest&&inView(dest.x,dest.z,20)){ const pu=3.4+Math.sin(performance.now()/280)*1.1;
+      mm.fillStyle="#37c8f5"; mm.beginPath(); mm.arc(X(dest.x),Z(dest.z),4.6,0,TAU); mm.fill();
+      mm.strokeStyle="#37c8f5"; mm.lineWidth=1.8; mm.beginPath(); mm.arc(X(dest.x),Z(dest.z),pu+5,0,TAU); mm.stroke();
+      mm.strokeStyle="#fff"; mm.lineWidth=1.4; mm.beginPath(); mm.arc(X(dest.x),Z(dest.z),4.6,0,TAU); mm.stroke();
+      mm.font="bold 9.5px sans-serif"; mm.fillStyle="#aee6ff"; mm.fillText(dest.n||"目的地",X(dest.x),Z(dest.z)-10); } }
+  // 自宅・GS・ディーラー・駅
+  mm.font="11px sans-serif"; mm.fillStyle="#ffb340"; mm.fillText("🏠",X(HOME.x),Z(HOME.z)+4);
+  mm.fillStyle="#ff8a7a"; GAS_STATIONS.forEach(g=>{ if(inView(g.x,g.z,10)) mm.fillText("⛽",X(g.x),Z(g.z)+4); });
+  mm.fillStyle="#7ac4ff"; mm.fillText("🚗",X(DEALER.x),Z(DEALER.z)+4);
+  STATIONS.forEach(st=>{ if(inView(st.x,st.z,10)) mm.fillText("🚉",X(st.x),Z(st.z)+4); });
+  mm.textAlign="left";
   // 相手プレイヤー
-  if(remote.mesh){ mm.fillStyle="#ff7ad9"; mm.beginPath(); mm.arc(X(remote.x),Z(remote.z),4,0,TAU); mm.fill(); }
+  if(remote.mesh){ mm.fillStyle="#ff7ad9"; mm.beginPath(); mm.arc(X(remote.x),Z(remote.z),4,0,TAU); mm.fill();
+    mm.font="9px sans-serif"; mm.fillStyle="#ffb3ec"; mm.fillText(remote.name||"相手",X(remote.x)+6,Z(remote.z)+3); }
   mm.restore();
   // 自車（向き）※マップは北(-z)が上・東(+x)が右で、方位は sin/cos 式なので回転は π-方位（旧: ang そのままで真逆を向いていた）
   const facing=player.onFoot?player.walkAng:player.ang;
   mm.save(); mm.translate(cx+X(player.x),cy+Z(player.z)); mm.rotate(Math.PI-facing);
   mm.fillStyle="#ffb340"; mm.beginPath(); mm.moveTo(0,-7); mm.lineTo(4.6,5); mm.lineTo(-4.6,5); mm.closePath(); mm.fill();
+  mm.strokeStyle="#402a00"; mm.lineWidth=1; mm.stroke();
   mm.restore();
   mm.fillStyle="rgba(255,255,255,.75)"; mm.font="bold 12px sans-serif"; mm.fillText("N ↑",8,16);
-  if(mmFull){ mm.fillStyle="rgba(255,255,255,.85)"; mm.font="bold 11px sans-serif";
-    mm.fillText("全体図",8,32); mm.fillText("メトロ",204,168); mm.fillText("北の町",102,70);
-    mm.fillText("市街地",122,196); mm.fillText("港町",126,240); mm.fillText("東ビーチ",212,208);
-    mm.fillText("シーサイド",22,272); }
+  if(mmFull){ mm.fillStyle="rgba(255,255,255,.9)"; mm.font="bold 11px sans-serif"; mm.fillText("全体地図",8,32);
+    mm.font="9.5px sans-serif"; mm.fillStyle="rgba(255,255,255,.8)";
+    mm.fillText("⛽GS 🚉駅 🏠自宅 🚗店 ●=仕事の目的地",8,290); }
+  else { mm.fillStyle="rgba(255,255,255,.55)"; mm.font="10px sans-serif"; mm.fillText("タップで全体地図",8,290); }
 }
 /* ================= オンライン（PeerJS） ================= */
-const online={ peer:null, conn:null, room:null, isHost:false, state:"未接続", logLines:[], seq:0, verWarned:false };
+const online={ peer:null, conn:null, room:null, isHost:false, state:"未接続", logLines:[], seq:0, verWarned:false,
+  lastRx:0, autoRetry:0, _openWatch:null, _rxWarn:0, _libTried:false };
 const remote={ mesh:null, x:0,z:0,ang:0, name:"", carId:"kei", col:0x3f8fe0, active:false };
 function olog(msg){ const line=new Date().toLocaleTimeString("ja-JP")+" "+msg;
   online.logLines.push(line); if(online.logLines.length>40) online.logLines.shift();
@@ -4691,29 +4844,86 @@ const ICE={ iceServers:[ {urls:"stun:stun.l.google.com:19302"}, {urls:"stun:stun
   {urls:"turn:openrelay.metered.ca:80", username:"openrelayproject", credential:"openrelayproject"},
   {urls:"turn:openrelay.metered.ca:443", username:"openrelayproject", credential:"openrelayproject"} ] };
 function roomCode(){ const cs="ABCDEFGHJKMNPQRSTUVWXYZ23456789"; let s=""; for(let i=0;i<4;i++) s+=cs[randi(0,cs.length-1)]; return s; }
-function hostRoom(){
-  if(typeof Peer==="undefined"){ toast("通信ライブラリ読込中…少し待って再試行"); return; }
-  cleanupPeer();
-  const code=roomCode(); online.room=code; online.isHost=true;
-  online.peer=new Peer("dhp1-"+code,{config:ICE,debug:0});
-  online.state="部屋を作成中…"; olog("ホスト開始 コード="+code); syncOnlineUI();
-  online.peer.on("open",()=>{ online.state="相手の参加を待っています（コード: "+code+"）"; olog("部屋オープン"); syncOnlineUI(); });
-  online.peer.on("connection",conn=>{ bindConn(conn); });
-  online.peer.on("error",e=>{ olog("Peerエラー: "+e.type); if(e.type==="unavailable-id"){ toast("コードが重複しました。もう一度作ってください"); } });
+/* v13: PeerJSが読めていない時は予備CDN(cdnjs)から読み直す（unpkg側の不調で「オンラインできない」になるのを防ぐ） */
+function ensurePeerLib(cb){
+  if(typeof Peer!=="undefined"){ cb(true); return; }
+  if(online._libTried){ cb(false); return; }
+  online._libTried=true; olog("PeerJSを予備CDNから読み直しています…");
+  const s=document.createElement("script");
+  s.src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js";
+  s.onload=()=>{ olog(typeof Peer!=="undefined"? "PeerJS 読み直し成功" : "PeerJS 読み直し失敗"); cb(typeof Peer!=="undefined"); };
+  s.onerror=()=>{ olog("PeerJS 読み直し失敗（通信エラー）"); cb(false); };
+  document.head.appendChild(s);
+}
+function armOpenWatchdog(role){
+  if(online._openWatch) clearTimeout(online._openWatch);
+  online._openWatch=setTimeout(()=>{ if(online.peer&&!online.peer.open){
+    olog("⚠ 12秒たっても接続応答がありません。電波の良い場所で「再接続」を試してください");
+    online.state="接続応答なし…「🔄 再接続」を押してください"; syncOnlineUI(); } },12000);
+}
+function bindPeerCommon(role){
+  const peer=online.peer;
+  peer.on("disconnected",()=>{ // v13: シグナリングが揺れただけなら切断扱いせず繋ぎ直す（従来はここで相手から見えなくなっていた）
+    olog("回線が揺れています…自動でつなぎ直します");
+    if(online.state.indexOf("接続しました")===0) online.state="接続が揺れています…（操作は継続できます）";
+    syncOnlineUI();
+    try{ peer.reconnect(); }catch(e){ olog("再接続エラー: "+e.message); }
+  });
+  peer.on("close",()=>{ olog("Peer終了"); });
+}
+function hostRoom(codeOpt){
+  ensurePeerLib(ok=>{ if(!ok){ toast("通信ライブラリが読めませんでした。電波を確認して再試行してください"); olog("PeerJS利用不可"); return; }
+    cleanupPeer();
+    const code=(codeOpt&&String(codeOpt).length===4)? String(codeOpt).toUpperCase() : roomCode();
+    online.room=code; online.isHost=true; online.autoRetry=0;
+    online.peer=new Peer("dhp1-"+code,{config:ICE,debug:0});
+    online.state="部屋を作成中…"; olog("ホスト開始 コード="+code); syncOnlineUI();
+    armOpenWatchdog("host");
+    online.peer.on("open",()=>{ if(online._openWatch) clearTimeout(online._openWatch);
+      online.state="相手の参加を待っています（コード: "+code+"）"; olog("部屋オープン"); syncOnlineUI(); });
+    online.peer.on("connection",conn=>{ bindConn(conn); });
+    bindPeerCommon("host");
+    online.peer.on("error",e=>{ olog("Peerエラー: "+e.type);
+      if(e.type==="unavailable-id"){ online.state="コードが重複しました。もう一度作ってください"; toast("コードが重複しました。もう一度作ってください"); }
+      else if(e.type==="network"||e.type==="server-error"||e.type==="socket-error"||e.type==="socket-closed"){
+        online.state="通信サーバーに届きません…「🔄 再接続」を試してください"; }
+      syncOnlineUI(); });
+  });
 }
 function joinRoom(code){
   code=(code||"").trim().toUpperCase(); if(code.length!==4){ toast("4文字コードを入力してね"); return; }
-  if(typeof Peer==="undefined"){ toast("通信ライブラリ読込中…少し待って再試行"); return; }
-  cleanupPeer(); online.room=code; online.isHost=false;
-  online.peer=new Peer({config:ICE,debug:0});
-  online.state="接続中…"; olog("ゲスト参加 コード="+code); syncOnlineUI();
-  online.peer.on("open",()=>{ const conn=online.peer.connect("dhp1-"+code,{reliable:true}); bindConn(conn); });
-  online.peer.on("error",e=>{ olog("Peerエラー: "+e.type);
-    if(e.type==="peer-unavailable"){ online.state="部屋が見つかりません"; toast("部屋が見つかりませんでした"); }
-    syncOnlineUI(); });
+  ensurePeerLib(ok=>{ if(!ok){ toast("通信ライブラリが読めませんでした。電波を確認して再試行してください"); olog("PeerJS利用不可"); return; }
+    cleanupPeer(); online.room=code; online.isHost=false;
+    online.peer=new Peer({config:ICE,debug:0});
+    online.state="接続中…"; olog("ゲスト参加 コード="+code); syncOnlineUI();
+    armOpenWatchdog("guest");
+    online.peer.on("open",()=>{ if(online._openWatch) clearTimeout(online._openWatch);
+      olog("シグナリング接続OK、部屋へ接続します");
+      const conn=online.peer.connect("dhp1-"+code,{reliable:true}); bindConn(conn); });
+    bindPeerCommon("guest");
+    online.peer.on("error",e=>{ olog("Peerエラー: "+e.type);
+      if(e.type==="peer-unavailable"){ online.state="部屋が見つかりません（ホストが部屋を開いているか確認してね）"; toast("部屋が見つかりませんでした"); }
+      else if(e.type==="network"||e.type==="server-error"||e.type==="socket-error"||e.type==="socket-closed"){
+        online.state="通信サーバーに届きません…「🔄 再接続」を試してください"; }
+      syncOnlineUI(); });
+  });
 }
-function cleanupPeer(){ try{ if(online.peer) online.peer.destroy(); }catch(e){}
-  online.peer=null; online.conn=null; remote.active=false;
+function reconnectOnline(){
+  if(!online.room){ toast("まだ部屋を作っていない/参加していません"); return; }
+  olog("手動で再接続します（コード: "+online.room+"）");
+  if(online.isHost) hostRoom(online.room); else joinRoom(online.room);
+}
+function scheduleRejoin(why){
+  if(online.isHost||!online.room) return;
+  if(online.autoRetry>=3){ olog("自動再接続は3回まで試しました。「🔄 再接続」ボタンで手動で試せます"); return; }
+  online.autoRetry++;
+  olog(why+" → 自動で再接続します ("+online.autoRetry+"/3)");
+  const cd=online.room;
+  setTimeout(()=>{ if(!online.conn||!online.conn.open) joinRoom(cd); },3500);
+}
+function cleanupPeer(){ if(online._openWatch){ clearTimeout(online._openWatch); online._openWatch=null; }
+  try{ if(online.peer) online.peer.destroy(); }catch(e){}
+  online.peer=null; online.conn=null; remote.active=false; online.lastRx=0;
   if(remote.mesh){ scene.remove(remote.mesh); remote.mesh=null; } }
 function bindConn(conn){
   online.conn=conn;
@@ -4721,7 +4931,8 @@ function bindConn(conn){
     sendNet({t:"hello", v:VERSION, name:S.name||"ゲスト", car:S.car, col:(S.carColors||{})[S.car]||CARS[S.car].col});
     syncOnlineUI(); toast("👥 つながりました！"); });
   conn.on("data",d=>{ if(!d||typeof d!=="object") return;
-    if(d.t==="hello"){ remote.name=d.name||"相手"; remote.carId=CARS[d.car]?d.car:"kei"; remote.col=d.col||0x3f8fe0;
+    online.lastRx=performance.now();
+    if(d.t==="hello"){ online.autoRetry=0; remote.name=d.name||"相手"; remote.carId=CARS[d.car]?d.car:"kei"; remote.col=d.col||0x3f8fe0;
       if(d.v!==VERSION&&!online.verWarned){ online.verWarned=true;
         toast("⚠ 相手のバージョン("+d.v+")が違います。このまま続けます",4200); olog("版違い警告: 相手="+d.v+" 自分="+VERSION); }
       olog("相手: "+remote.name+" / 車 "+remote.carId);
@@ -4731,10 +4942,14 @@ function bindConn(conn){
       if(remote.mesh){ remote.mesh.position.set(d.x,surfH(d.x,d.z)+0.1,d.z); remote.mesh.rotation.y=d.a; } }
   });
   conn.on("close",()=>{ online.state="切断されました"; olog("接続クローズ"); remote.active=false;
-    if(remote.mesh) remote.mesh.visible=false; syncOnlineUI(); });
+    if(remote.mesh) remote.mesh.visible=false; syncOnlineUI();
+    scheduleRejoin("切断されました"); });
   conn.on("iceStateChanged",st=>{ olog("ICE: "+st);
     if(st==="disconnected"){ online.state="接続が揺れています…（操作は継続できます）"; syncOnlineUI(); }
-    if(st==="connected"){ online.state="接続しました！一緒にドライブ中"; syncOnlineUI(); } });
+    if(st==="connected"||st==="completed"){ online.state="接続しました！一緒にドライブ中"; syncOnlineUI(); }
+    if(st==="failed"){ online.state="接続に失敗しました"; olog("ICE失敗: 経路を確立できませんでした"); syncOnlineUI();
+      scheduleRejoin("接続に失敗しました"); }
+    if(st==="closed"){ scheduleRejoin("接続が閉じました"); } });
   conn.on("error",e=>olog("接続エラー: "+(e&&e.type||e)));
 }
 function ensureRemoteMesh(rebuild){
@@ -4752,7 +4967,12 @@ function updateNet(dt){ netTimer-=dt; if(netTimer<=0){ netTimer=0.09;
   const sz=player.onFoot&&player.carPos? player.carPos.z : player.z;
   const sa=player.onFoot&&player.carPos? player.carPos.ang : player.ang;
   sendNet({t:"state", x:+sx.toFixed(2), z:+sz.toFixed(2), a:+sa.toFixed(3),
-    car:S.car, col:(S.carColors||{})[S.car]||CARS[S.car].col }); } }
+    car:S.car, col:(S.carColors||{})[S.car]||CARS[S.car].col }); }
+  /* v13: 応答監視（接続中なのに相手から8秒以上データが来なければログに残す。黙って固まらない） */
+  if(online.conn&&online.conn.open&&online.lastRx){
+    const silent=performance.now()-online.lastRx;
+    if(silent>8000&&performance.now()-(online._rxWarn||0)>15000){ online._rxWarn=performance.now();
+      olog("⚠ 相手からの応答が "+Math.round(silent/1000)+" 秒ありません（回線の揺れの可能性）"); } } }
 /* ================= 入力 ================= */
 function bindHold(el,on,off){ const start=e=>{ e.preventDefault(); el.classList.add("pressed"); on(); };
   const end=e=>{ el.classList.remove("pressed"); off(); };
@@ -4771,6 +4991,7 @@ $("footBtn").onclick=()=>toggleFoot();
 $("soloBtn").onclick=()=>startGame();
 $("hostBtn").onclick=()=>{ S.name=$("nameInput").value.trim()||S.name; hostRoom(); };
 $("joinBtn").onclick=()=>{ S.name=$("nameInput").value.trim()||S.name; joinRoom($("joinCode").value); };
+$("reconnectBtn").onclick=()=>reconnectOnline();
 window.addEventListener("keydown",e=>{
   if(e.target.tagName==="INPUT") return;
   const k=e.key.toLowerCase();
@@ -4860,17 +5081,7 @@ function hudTick(){
   $("fuelWrap").classList.toggle("empty",empty);
   const hh=Math.floor(clockState.t), mnn=Math.floor((clockState.t-hh)*60);
   const wxI=weather==="sunny"?"☀":(weather==="cloudy"?"☁":"🌧");
-  const areaName=(()=>{ if(Math.hypot(player.x-250,player.z+815)<180) return "高台住宅地";
-    if(player.x>-70&&player.x<115&&player.z>415&&player.z<625) return "西裏町";
-    if(player.x>=1300&&player.z>=-360&&player.z<=260) return "メトロシティ";
-    if(player.x>=1500&&player.z>260) return "東ビーチ";
-    if(player.x<-900&&player.z>950) return "シーサイドタウン";
-    if(player.x<-350&&player.x>-1000&&player.z>-320&&player.z<320) return "西郊・島内線沿線";
-    if(player.z<=-1380) return "北の町";
-    if(player.z<-900&&player.x<450) return "北の峠";
-    if(player.z>580) return "港町"; if(player.x<-160) return "田舎・集落";
-    if(player.z<-200) return "高速道路"; if(player.x>930) return "東ニュータウン";
-    if(player.x>760) return "東エリア"; if(player.onFoot) return "徒歩"; return "市街地"; })();
+  const areaName=areaNameAt(player.x,player.z); // v13: 全エリア共通の地名定義（AREAS）から引く
   $("clockChip").textContent=`${wxI} ${String(hh).padStart(2,"0")}:${String(mnn).padStart(2,"0")} ・ ${areaName}`;
 }
 function loop(ts){
