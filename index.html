@@ -123,7 +123,7 @@
   </div>
   <div id="hudTopRight">
     <canvas id="minimap" width="296" height="296"></canvas>
-    <div class="chip" id="verChip">Drivin' hoppin' prak ・ バージョン 7</div>
+    <div class="chip" id="verChip">Drivin' hoppin' prak ・ バージョン 8</div>
   </div>
   <button id="menuBtn">☰ メニュー</button>
   <div class="chip" id="banner"></div>
@@ -147,7 +147,7 @@
 <div class="screen on" id="titleScreen">
   <div class="card" id="titleCard">
     <div id="gameTitle">Drivin' hoppin' prak</div>
-    <div class="subtitle">島の街を生きるドライブ生活 ― 家・仕事・買い物・相棒とのドライブ<br>バージョン 7</div>
+    <div class="subtitle">島の街を生きるドライブ生活 ― 家・仕事・買い物・相棒とのドライブ<br>バージョン 8</div>
     <div class="row" style="justify-content:center; margin-bottom:10px;">
       <input id="nameInput" placeholder="ドライバー名" maxlength="10" style="width:170px; text-align:center;" />
     </div>
@@ -166,7 +166,7 @@
     <div class="small" style="text-align:left; margin-top:8px;">
       部屋を作ると4文字コードが出ます。相手はそのコードで参加。接続が揺れても自動でつなぎ直します。<br>
       操作: <span class="kbd">W A S D</span> / 矢印キー、<span class="kbd">Space</span> ブレーキ、<span class="kbd">C</span> 視点距離、<span class="kbd">F</span> 降りる/乗る、スマホは画面ボタン。<br>
-      視点は自動では動きません: 画面ドラッグで回転、ピンチ / ホイールでズーム。
+      運転中は視点が車の後ろへ自動で追従します（ドラッグで一時的に見回せます）。徒歩の時は自動では動きません: 画面ドラッグで回転、ピンチ / ホイールでズーム。
     </div>
     <div class="log" id="titleLog" style="margin-top:10px; text-align:left;"></div>
   </div>
@@ -210,13 +210,15 @@
 <script>
 "use strict";
 /* =====================================================================
-   Drivin' hoppin' prak  バージョン 7
+   Drivin' hoppin' prak  バージョン 8
    島1枚: 大都市(高速+ジャンクション) / 田舎(田畑・川・橋) / 港町
    v4: 本格地形（丘・谷・高台住宅地・橋・切通し）/ 縁石・側溝・擁壁で境目を明示
        西裏町（老朽化した路地地区）/ 喫煙所と路上喫煙・パトカー検問の生活場面
    v6: 近景の質上げ（路面テクスチャ高精細化・樹種別シルエットの木・家まわり質感）
+   v8: 運転中は自動追従カメラ（徒歩は手動のまま）/ 白いピラミッド山を廃止し
+       自然な稜線の山並みに作り替え / 平原を田畑・林・集落で埋めて殺風景を解消
    ===================================================================== */
-const VERSION = "7";
+const VERSION = "8";
 const SAVE_KEY = "dhp_save_v1", SAVE_BAK = "dhp_save_v1_backup";
 const $ = id => document.getElementById(id);
 const clamp=(v,a,b)=>v<a?a:(v>b?b:v);
@@ -423,6 +425,7 @@ function hillH(x,z){ let h=0;
   h+=gaussH(x,z,TUNNEL_BUMP[0],TUNNEL_BUMP[1],TUNNEL_BUMP[2],TUNNEL_BUMP[3]);
   h+=plateauH(x,z);
   h+=Math.sin(x*0.011+1.7)*Math.cos(z*0.009-0.6)*1.7 + Math.sin((x+z)*0.0042)*1.3;
+  h+=Math.sin(x*0.0031-0.4)*Math.cos(z*0.0027+1.1)*2.3 + Math.sin(x*0.0016+2.2)*Math.sin(z*0.0019-0.8)*1.6; // v8: 平原にも大きなうねり
   return h; }
 /* 建物のある場所は造成して平らにする（マスク=0で平坦） */
 const FLAT_RECTS=[ // [x0,x1,z0,z1]
@@ -465,6 +468,10 @@ const FIELDS=[
   [-200,-520,130,90,0x8fbf5a],[210,-540,120,85,0xc9a86a],[-330,-745,120,85,0x7fae4c],
   [150,395,120,85,0xa8c46a],[150,510,130,90,0x7fae4c],[-60,480,110,80,0xd8b878],[345,512,105,70,0x8fbf5a],
   [-450,720,130,90,0x9cbf62],[60,762,120,85,0xc9a86a],
+  /* v8: 空白だった平原にも畑を敷く（南中央東・東南・北東・西・南西・北中央） */
+  [620,470,120,85,0x8fbf5a],[765,500,105,78,0xc9a86a],[1025,480,110,80,0x7fae4c],[945,525,90,70,0xd8b878],
+  [740,-470,120,85,0x9cbf62],[872,-478,100,75,0x7fae4c],[-930,430,110,80,0xa8c46a],[-330,760,110,80,0x8fbf5a],
+  [-160,-400,110,75,0xc9a86a],[655,590,105,72,0x9cbf62],
 ];
 /* 目的地プール（タクシー/配送） */
 const PLACES=[
@@ -534,6 +541,25 @@ function groundTexture(){
     const col=pick(["95,138,68","133,168,96","110,150,80","150,160,90"]);
     gg.addColorStop(0,`rgba(${col},.20)`); gg.addColorStop(1,`rgba(${col},0)`);
     x2.fillStyle=gg; x2.beginPath(); x2.arc(X,Y,r,0,TAU); x2.fill(); }
+  // v8: 平原の土地利用パッチワーク（更地を残さない: 原野・牧草地・荒れ地・土の広場を区画で描き分ける）
+  const patchCols=["#8a9a5c","#a8a468","#7d8f52","#98925f","#6f8a4e","#b0a878","#87955e","#93a06a"];
+  const patchZones=[ // [x0,z0,x1,z1] 郊外・平原の帯
+    [520,420,860,600],[880,360,1140,800],[580,-590,960,-340],[-1090,300,-800,640],
+    [-500,680,-120,880],[-260,-500,60,-330],[880,-160,1140,340],[-1090,-260,-900,240]];
+  patchZones.forEach(zn=>{ const n=randi(7,11);
+    for(let i=0;i<n;i++){ const w=rand(60,190), d=rand(45,150);
+      const wx0=rand(zn[0],Math.max(zn[0]+1,zn[2]-w)), wz0=rand(zn[1],Math.max(zn[1]+1,zn[3]-d));
+      x2.fillStyle=pick(patchCols); x2.globalAlpha=rand(.16,.3);
+      x2.fillRect(px(wx0),px(wz0),pw(w),pw(d)); x2.globalAlpha=1;
+      for(let k=0;k<26;k++){ x2.fillStyle=`rgba(${randi(52,96)},${randi(58,96)},${randi(34,60)},${rand(.05,.14)})`;
+        x2.fillRect(px(wx0)+rand(0,pw(w)),px(wz0)+rand(0,pw(d)),rand(2,7),rand(2,6)); } } });
+  // 農道・踏み跡（畑と集落を結ぶ土の線）
+  x2.strokeStyle="rgba(168,148,104,.5)"; x2.lineCap="round";
+  const tracks=[ [[420,470],[560,470],[700,500],[880,540]], [[700,500],[760,560],[700,640]],
+    [[990,320],[1000,430],[1025,520]], [[0,-470],[120,-450],[300,-460],[560,-470]],
+    [[-790,330],[-880,420],[-930,520]], [[-110,790],[-220,780],[-330,800]] ];
+  tracks.forEach(tr=>{ x2.lineWidth=pw(rand(3.4,4.6)); x2.beginPath();
+    tr.forEach((p,i)=>{ const X=px(p[0]),Y=px(p[1]); i?x2.lineTo(X,Y):x2.moveTo(X,Y); }); x2.stroke(); });
   // 山地（北西）
   for(let i=0;i<30;i++){ const X=px(rand(-1000,-350)),Y=px(rand(-1050,-450)),r=rand(40,140);
     const gg=x2.createRadialGradient(X,Y,4,X,Y,r); gg.addColorStop(0,"#4d7040"); gg.addColorStop(1,"rgba(77,112,64,0)");
@@ -1788,23 +1814,42 @@ function buildNature(){
   for(let i=0;i<26;i++) parkPts.push([462+rand(-34,34),102+rand(-34,34),rand(.8,1.3)]); // 公園の木
   plantTrees(parkPts,"park");
   const M=new THREE.Matrix4(),Q=new THREE.Quaternion(),V=new THREE.Vector3(),Sv=new THREE.Vector3();
-  /* 山（遠景）: v7 岩と森のテクスチャ＋対岸の島影 */
+  /* 山（v8: 白いピラミッドを廃止し、稜線の連なる自然な山並みに作り替え）
+     尾根の背骨に沿って、頂点をノイズで崩した岩塊（球を潰したもの）を重ねて稜線を作る */
   const hillTex=cnv(256,256,(x2,w,h)=>{ x2.fillStyle="#5d7a44"; x2.fillRect(0,0,w,h);
     speckle(x2,w,h,2600,["#4c6a38","#6d8a4e","#7d8a52","#5a6e42"],.12,.3,2,6);
-    speckle(x2,w,h,700,["#8a8d90","#767a7e","#9aa0a2"],.1,.26,3,9);
+    speckle(x2,w,h,900,["#8a8d90","#767a7e","#9aa0a2"],.1,.26,3,9);
     for(let i=0;i<26;i++){ x2.strokeStyle=`rgba(52,64,40,${rand(.15,.3)})`; x2.lineWidth=rand(1,3);
-      const X=rand(0,w); x2.beginPath(); x2.moveTo(X,rand(0,h*.4)); x2.lineTo(X+rand(-14,14),rand(h*.6,h)); x2.stroke(); }
-    const tg=x2.createLinearGradient(0,0,0,44); tg.addColorStop(0,"rgba(238,242,244,.85)"); tg.addColorStop(1,"rgba(238,242,244,0)");
-    x2.fillStyle=tg; x2.fillRect(0,0,w,44); });
+      const X=rand(0,w); x2.beginPath(); x2.moveTo(X,rand(0,h*.4)); x2.lineTo(X+rand(-14,14),rand(h*.6,h)); x2.stroke(); } });
   hillTex.repeat.set(3,2);
   const hillM=new THREE.MeshLambertMaterial({map:hillTex});
-  [[-700,-820,260,120],[-350,-900,320,150],[80,-950,300,130],[700,-800,280,110],[-950,-300,240,100]].forEach(h=>{
-    const m=new THREE.Mesh(new THREE.ConeGeometry(h[2],h[3],9),hillM);
-    m.position.set(h[0],h[3]/2-4,h[1]); worldGroup.add(m); });
+  function ridgeMesh(spine,mat,jit,seed){ // spine: [[x,z,稜線の高さ,尾根の太さ],...]
+    const parts=[];
+    for(let i=1;i<spine.length;i++){ const a=spine[i-1], b=spine[i];
+      const L=Math.hypot(b[0]-a[0],b[1]-a[1]), n=Math.max(2,Math.round(L/52));
+      for(let k=(i===1?0:1);k<=n;k++){ const t=k/n;
+        const h=lerp(a[2],b[2],t), r=lerp(a[3],b[3],t);
+        parts.push({ geo:new THREE.SphereGeometry(1,10,8),
+          x:lerp(a[0],b[0],t)+rand(-9,9), y:-h*0.38, z:lerp(a[1],b[1],t)+rand(-9,9),
+          sx:r*rand(.95,1.2), sy:h, sz:r*rand(.8,.98), ry:rand(0,TAU) }); } }
+    const m=new THREE.Mesh(jitterGeo(mergeGeosUV(parts),jit,seed),mat);
+    worldGroup.add(m); return m; }
+  /* 北の山脈（海岸線に沿う主稜線: 峰の高さが波打つ） */
+  ridgeMesh([[-1120,-430,34,150],[-1010,-700,58,185],[-830,-880,84,225],[-600,-975,102,255],
+    [-330,-1025,116,265],[-40,-1085,104,245],[270,-1060,88,205],[560,-1010,72,195],
+    [790,-880,56,190],[990,-720,38,165],[1105,-560,24,140]], hillM, 7, 7.3);
+  /* 西の山地（北の山脈から南へ伸びる支尾根） */
+  ridgeMesh([[-1040,-560,44,165],[-1085,-330,56,180],[-1100,-110,46,170],[-1060,80,30,150]], hillM, 6, 3.9);
+  /* 南西の低い丘陵（岬の付け根） */
+  ridgeMesh([[-1010,560,20,130],[-880,700,27,145],[-730,790,18,125]], hillM, 4, 5.7);
+  /* 対岸の島影（ピラミッドではなく、なだらかな稜線のシルエット） */
   const farM=new THREE.MeshBasicMaterial({color:0x87a3b5});
-  [[2350,-1500,620,330],[2750,300,760,390],[1900,1750,560,270],[-2500,1400,700,350],[-2750,-900,640,300],[300,-2900,820,420]].forEach(h=>{
-    const m=new THREE.Mesh(new THREE.ConeGeometry(h[2],h[3],7),farM);
-    m.position.set(h[0],h[3]/2-26,h[1]); worldGroup.add(m); });
+  ridgeMesh([[1900,-1750,150,430],[2350,-1500,210,520],[2850,-1250,120,430]], farM, 26, 1.7);
+  ridgeMesh([[2450,150,240,560],[2950,420,170,480]], farM, 30, 2.9);
+  ridgeMesh([[1650,1650,130,420],[2050,1900,180,470]], farM, 24, 4.1);
+  ridgeMesh([[-2650,1250,200,520],[-2250,1550,140,440]], farM, 28, 5.3);
+  ridgeMesh([[-2900,-800,170,480],[-2450,-1050,220,540]], farM, 30, 6.7);
+  ridgeMesh([[-150,-3050,190,520],[350,-2950,260,620],[800,-3100,150,470]], farM, 34, 8.3);
   /* 街灯 */
   const poleG=new THREE.CylinderGeometry(.07,.09,5.6,5);
   const poleM=new THREE.MeshLambertMaterial({color:0x3a3f45});
@@ -2300,6 +2345,18 @@ function buildFillWorld(){
   const silo2=new THREE.Mesh(new THREE.CylinderGeometry(2,2,9,10),new THREE.MeshLambertMaterial({color:0xb9bec4}));
   silo2.position.set(14,4.5,434); silo2.castShadow=true; worldGroup.add(silo2);
   colliders.push({x:14,z:434,hw:2.3,hd:2.3});
+  /* v8: 平原の農家集落（南中央東・東南・北東の新しい畑のそばに家と納屋を置く） */
+  addHouse(612,540,Math.PI); addHouse(700,428,0.5);
+  addHouse(1000,412,2.9); addHouse(1092,420,2.6);
+  addHouse(748,-548,0.2); addHouse(872,-408,-0.7);
+  const barn3=new THREE.Mesh(new THREE.BoxGeometry(11,4.6,8),barnM2);
+  barn3.position.set(592,groundH(592,540)+2.3,540); barn3.rotation.y=-0.2; barn3.castShadow=true; worldGroup.add(barn3);
+  const broof3=new THREE.Mesh(prismGeo(11.8,2.4,8.8),new THREE.MeshLambertMaterial({color:0x54432e}));
+  broof3.position.set(592,groundH(592,540)+4.55,540); broof3.rotation.y=-0.2; worldGroup.add(broof3);
+  colliders.push({x:592,z:540,hw:6,hd:4.8});
+  const silo3=new THREE.Mesh(new THREE.CylinderGeometry(2,2,9,10),new THREE.MeshLambertMaterial({color:0xb9bec4}));
+  silo3.position.set(1000,groundH(1000,540)+4.5,540); silo3.castShadow=true; worldGroup.add(silo3);
+  colliders.push({x:1000,z:540,hw:2.3,hd:2.3});
   /* 森・茂み・岩の散布（道路・川・建物・田畑・既成市街を避けて島の端まで） */
   function segDist(px2,pz2,ax,az,bx,bz){ const vx=bx-ax,vz=bz-az,wx=px2-ax,wz=pz2-az;
     const t=clamp((wx*vx+wz*vz)/((vx*vx+vz*vz)||1),0,1);
@@ -2325,12 +2382,20 @@ function buildFillWorld(){
   const M=new THREE.Matrix4(),Q=new THREE.Quaternion(),E=new THREE.Euler(),V=new THREE.Vector3(),Sv=new THREE.Vector3();
   /* 森 */
   const forest=[];
-  for(let i=0;i<7200&&forest.length<2150;i++){ const x=rand(-1180,1180),z=rand(-1180,1180);
+  for(let i=0;i<8400&&forest.length<2450;i++){ const x=rand(-1180,1180),z=rand(-1180,1180);
     if(clearSpot(x,z,13)) forest.push([x,z,rand(.9,1.8)]); }
   plantTrees(forest,"wild");
+  /* v8: 平原の点在林（各平原に小さな林の塊を置き、視界の先まで緑をつなぐ） */
+  const copse=[];
+  [[520,545],[905,580],[700,-560],[880,-415],[-950,330],[-300,835],[1085,395],[-1010,505]].forEach(c=>{
+    const n=randi(16,26);
+    for(let i=0;i<n;i++){ const a=rand(0,TAU), rr=rand(4,32);
+      const x=c[0]+Math.cos(a)*rr, z=c[1]+Math.sin(a)*rr;
+      if(inIsland(x,z)) copse.push([x,z,rand(.85,1.6)]); } });
+  plantTrees(copse,"wild");
   /* 茂み */
   const bush=[];
-  for(let i=0;i<1800&&bush.length<650;i++){ const x=rand(-1180,1180),z=rand(-1180,1180);
+  for(let i=0;i<2300&&bush.length<820;i++){ const x=rand(-1180,1180),z=rand(-1180,1180);
     if(clearSpot(x,z,10)) bush.push([x,z,rand(.7,1.6)]); }
   const bi=new THREE.InstancedMesh(new THREE.SphereGeometry(1.05,7,6),
     new THREE.MeshLambertMaterial({color:0xffffff}),bush.length);
@@ -2363,7 +2428,7 @@ function buildFillWorld(){
     {geo:new THREE.PlaneGeometry(0.8,0.5),y:0.25,ry:Math.PI/4},
   ]);
   const tufts=[];
-  for(let i=0;i<3200&&tufts.length<1700;i++){ const x=rand(-1180,1180),z=rand(-1180,1180);
+  for(let i=0;i<4200&&tufts.length<2350;i++){ const x=rand(-1180,1180),z=rand(-1180,1180);
     if(clearSpot(x,z,7)) tufts.push([x,z,rand(.7,1.7)]); }
   const tui=new THREE.InstancedMesh(tuftGeo,
     new THREE.MeshLambertMaterial({map:tuftTex,alphaTest:.38,side:THREE.DoubleSide}),tufts.length);
@@ -3011,6 +3076,7 @@ function enterCar(){
   if(!cp||Math.hypot(player.x-cp.x,player.z-cp.z)>4.6){ toast("車が遠いよ（近づいてから乗ってね）"); return; }
   player.onFoot=false;
   player.x=cp.x; player.z=cp.z; player.ang=cp.ang; player.speed=0;
+  cam.hold=0; // 乗ったらすぐ自動追従を効かせる（カメラが車の後ろへ回り込む）
   if(player.avatar) player.avatar.visible=false;
   $("hud").classList.remove("onfoot");
   $("footBtn").textContent="🚶 降りる";
@@ -3040,14 +3106,29 @@ function updateWalker(dt,time){
   if(ud.a1){ ud.a1.rotation.x=-sw*.8; ud.a2.rotation.x=sw*.8; }
   if(player.headSpot) player.headSpot.intensity=0;
 }
-/* カメラ（v5: 完全手動オービット。自動回転・自動ズーム・自動追従の向き変更は一切なし。
-   位置はプレイヤーに付いていくが、向きと距離はプレイヤーの操作でしか変わらない） */
-const cam={ yaw:Math.PI, pitch:0.34, dist:11 };
+/* カメラ（v8: 運転中は自動追従、徒歩は完全手動。
+   運転中: カメラは車の真後ろへ滑らかに回り込み、速度で少し引く通常のドライブ視点。
+   ドラッグ中〜直後2.2秒は追従を止めるので、その間は自由に見回せる。
+   徒歩: v5のまま完全手動オービット（自動回転・自動追従は一切なし） */
+const cam={ yaw:Math.PI, pitch:0.34, dist:11, hold:0 };
 function inHome(x,z){ return Math.abs(x-HOME.x)<6.4 && Math.abs(z-HOME.z)<5.4; }
 function updateCamera(dt){
   const gy=surfH(player.x,player.z);
   const inside=player.onFoot&&inHome(player.x,player.z);
+  if(cam.hold>0) cam.hold-=dt;
   let dist=cam.dist;
+  if(!player.onFoot){
+    /* ---- 運転中: 自動追従カメラ ---- */
+    if(cam.hold<=0){
+      const targetYaw=player.ang+Math.PI; // 車の真後ろ
+      const spd=Math.abs(player.speed);
+      // 走行中は速く・停車中はゆっくり後ろへ回り込む
+      const rate= spd>0.4 ? clamp(1.7+spd*0.22, 2.0, 5.4) : 0.85;
+      cam.yaw=angLerp(cam.yaw, targetYaw, 1-Math.exp(-rate*dt));
+      cam.pitch=lerp(cam.pitch, 0.335, 1-Math.exp(-1.15*dt));
+    }
+    dist=cam.dist + clamp(Math.abs(player.speed)*0.13, 0, 4.5); // 速度が出ると少し引く
+  }
   if(inside) dist=Math.min(dist,6.2); // 室内では壁の外にカメラを出さない（向きは変えない）
   const cp=Math.cos(cam.pitch), sp=Math.sin(cam.pitch);
   const cx=player.x+Math.sin(cam.yaw)*cp*dist;
@@ -3070,14 +3151,14 @@ function bindCameraInput(){
   el.addEventListener("pointermove",e=>{ if(!ptrs.has(e.pointerId)) return;
     const prev=ptrs.get(e.pointerId); const dx=e.clientX-prev.x, dy=e.clientY-prev.y;
     ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
-    if(ptrs.size===1){ cam.yaw-=dx*0.0052; cam.pitch=clamp(cam.pitch+dy*0.0042,0.03,1.35); }
+    if(ptrs.size===1){ cam.yaw-=dx*0.0052; cam.pitch=clamp(cam.pitch+dy*0.0042,0.03,1.35); cam.hold=2.2; }
     else if(ptrs.size===2){ const p=[...ptrs.values()];
       const d=Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y);
-      if(pinchD>0&&d>0) cam.dist=clamp(cam.dist*pinchD/d,3.5,70); pinchD=d; } });
+      if(pinchD>0&&d>0) cam.dist=clamp(cam.dist*pinchD/d,3.5,70); pinchD=d; cam.hold=2.2; } });
   const up=e=>{ ptrs.delete(e.pointerId); if(ptrs.size<2) pinchD=0; };
   el.addEventListener("pointerup",up); el.addEventListener("pointercancel",up);
   el.addEventListener("wheel",e=>{ e.preventDefault();
-    cam.dist=clamp(cam.dist*(1+Math.sign(e.deltaY)*0.09),3.5,70); },{passive:false});
+    cam.dist=clamp(cam.dist*(1+Math.sign(e.deltaY)*0.09),3.5,70); cam.hold=2.2; },{passive:false});
 }
 /* ================= NPC交通 ================= */
 const traffic=[];
@@ -3818,7 +3899,7 @@ function startGame(){
   $("hud").classList.add("on");
   if(S.pos){ player.x=S.pos.x; player.z=S.pos.z; player.ang=(S.pos.a!=null?S.pos.a:0); }
   setPlayerCar(S.car);
-  cam.yaw=player.ang+Math.PI; cam.pitch=0.34; cam.dist=11; // 初期位置だけ車の後ろ。あとは手動のみ
+  cam.yaw=player.ang+Math.PI; cam.pitch=0.34; cam.dist=11; cam.hold=0; // 開始時は車の後ろ（運転中は自動追従、徒歩は手動）
   refreshMoney();
   banner("🏝 ようこそ！ 自宅は西の住宅街。仕事はメニューか現地で受けられます",5200);
   saveGame();
