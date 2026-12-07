@@ -127,7 +127,7 @@
   </div>
   <div id="hudTopRight">
     <canvas id="minimap" width="296" height="296"></canvas>
-    <div class="chip" id="verChip">Drivin' hoppin' prak ・ バージョン 13</div>
+    <div class="chip" id="verChip">Drivin' hoppin' prak ・ バージョン 14</div>
   </div>
   <button id="menuBtn">☰ メニュー</button>
   <div class="chip" id="banner"></div>
@@ -151,7 +151,7 @@
 <div class="screen on" id="titleScreen">
   <div class="card" id="titleCard">
     <div id="gameTitle">Drivin' hoppin' prak</div>
-    <div class="subtitle">島の街を生きるドライブ生活 ― 家・仕事・買い物・相棒とのドライブ<br>バージョン 13</div>
+    <div class="subtitle">島の街を生きるドライブ生活 ― 家・仕事・買い物・相棒とのドライブ<br>バージョン 14</div>
     <div class="row" style="justify-content:center; margin-bottom:10px;">
       <input id="nameInput" placeholder="ドライバー名" maxlength="10" style="width:170px; text-align:center;" />
     </div>
@@ -216,7 +216,7 @@
 <script>
 "use strict";
 /* =====================================================================
-   Drivin' hoppin' prak  バージョン 13
+   Drivin' hoppin' prak  バージョン 14
    v13: 道路の実データ点検で見つけた不具合を修正（ノードの無い交差7か所を交差点化、
         ジャンクションの二重に重なった高速本線を1本化、西の高速の丘越え区間を造成）/
         オンライン再接続まわりを強化（PeerJS予備CDN・自動再接続・応答監視・再接続ボタン）/
@@ -235,7 +235,7 @@
    v8: 運転中は自動追従カメラ（徒歩は手動のまま）/ 白いピラミッド山を廃止し
        自然な稜線の山並みに作り替え / 平原を田畑・林・集落で埋めて殺風景を解消
    ===================================================================== */
-const VERSION = "13";
+const VERSION = "14";
 const SAVE_KEY = "dhp_save_v1", SAVE_BAK = "dhp_save_v1_backup";
 const $ = id => document.getElementById(id);
 const clamp=(v,a,b)=>v<a?a:(v>b?b:v);
@@ -519,7 +519,13 @@ function flatMask(x,z){ let m=1;
   const rr=Math.hypot(x,z); m*=clamp((islandR(Math.atan2(z,x))-rr)/190,0,1); // 海岸へなだらかに（v10: 島の形に追随）
   return m; }
 function carveAmt(x,z){ const rd=riverDist(x,z); return 3.6*clamp(1-Math.max(0,rd-14)/46,0,1); }
-function terrainH(x,z){ return hillH(x,z)*flatMask(x,z) - carveAmt(x,z); }
+function terrainH(x,z){ let h=hillH(x,z)*flatMask(x,z);
+  /* v14: 内陸の窪地が海面(-0.55)より低くなり、西の農道や川沿いの集落が水没して
+     「道路がどこにも無い」見た目になっていた。川の彫り込み(carve)を引く前の
+     陸地そのものに海面上の下限を持たせ、陸地は水没しないようにする
+     （海岸・造成地は flatMask で元々 0 付近なので影響なし。川床は carve で従来どおり低くなる）。 */
+  if(h<-0.15) h=-0.15;
+  return h - carveAmt(x,z); }
 const BRIDGES=[[-293,110,66,30],[-215,-300,80,38]]; // [cx,cz,影響半径,デッキ半径] 田舎道の橋と高速の高架
 const CUT_A=[-700,-415], CUT_B=[-792,-308]; // 山道の切通し区間
 function roadH(x,z){ let h=terrainH(x,z);
@@ -1292,7 +1298,10 @@ function ribbon(pts,width,y,mat,uvScale,hFn){
     const yL=hFn(P[i].x+nx*hw,P[i].z+nz*hw)+y, yR=hFn(P[i].x-nx*hw,P[i].z-nz*hw)+y;
     pos.push(P[i].x+nx*hw,yL,P[i].z+nz*hw, P[i].x-nx*hw,yR,P[i].z-nz*hw);
     uv.push(0,dist/uvScale, 1,dist/uvScale);
-    if(i>0){ const a=(i-1)*2; idx.push(a,a+1,a+2, a+1,a+3,a+2); }
+    /* v14: 三角形の巻き方向を上向きに修正。旧順序(a,a+1,a+2 / a+1,a+3,a+2)は法線が
+       下を向き、単面マテリアルの裏面カリングで道路リボン全体が上から見えなくなっていた
+       （データは正しいのに路面だけ消える不具合の根本原因）。 */
+    if(i>0){ const a=(i-1)*2; idx.push(a,a+2,a+1, a+1,a+2,a+3); }
   }
   const g=new THREE.BufferGeometry();
   g.setAttribute("position",new THREE.Float32BufferAttribute(pos,3));
@@ -1406,41 +1415,59 @@ const lightHeads=[]; // {nodeId, axis:'ns'|'ew', lamps:{r,y,g}}
 function buildCrosswalksAndLights(){
   const stripeGeo=new THREE.BoxGeometry(0.55,0.03,2.6);
   const stripeMat=new THREE.MeshLambertMaterial({color:0xd9d9d0});
-  const spots=[];
-  LIGHT_NODES.forEach(id=>{ const n=NODES[id];
-    [[0,-1],[0,1],[-1,0],[1,0]].forEach(d=>{ for(let i=-2;i<=2;i++){
-      spots.push([n.x+d[0]*6.4+(d[1]?i*1.15:0), n.z+d[1]*6.4+(d[0]?i*1.15:0), d[0]?Math.PI/2:0]); } });
-  });
-  const inst=new THREE.InstancedMesh(stripeGeo,stripeMat,spots.length);
   const M=new THREE.Matrix4(),Q=new THREE.Quaternion(),E=new THREE.Euler(),V=new THREE.Vector3(),Sv=new THREE.Vector3(1,1,1);
-  spots.forEach((s,i)=>{ E.set(0,s[2],0); Q.setFromEuler(E); V.set(s[0],0.115,s[1]); M.compose(V,Q,Sv); inst.setMatrixAt(i,M); });
-  worldGroup.add(inst);
+  /* v14: 横断歩道・停止線は「その交差点から実際に出ている道路」の方向にだけ置く。
+     旧実装は全交差点に四方向決め打ちだったため、道路の無い側の白線が土の上に
+     散らばって見えた。Y座標も固定値ではなく路面高さ(roadH)に追随させる。 */
+  function armDirs(n){
+    const dirs=[];
+    (n.edges||[]).forEach(e=>{ const pts=edgePts(e); if(pts.length<2) return;
+      let d=null; const last=pts.length-1;
+      if(Math.hypot(pts[0][0]-n.x,pts[0][1]-n.z)<1.2) d=[pts[1][0]-pts[0][0],pts[1][1]-pts[0][1]];
+      else if(Math.hypot(pts[last][0]-n.x,pts[last][1]-n.z)<1.2) d=[pts[last-1][0]-pts[last][0],pts[last-1][1]-pts[last][1]];
+      if(!d) return;
+      const L=Math.hypot(d[0],d[1]); if(L<0.01) return; d=[d[0]/L,d[1]/L];
+      if(dirs.some(o=>o[0]*d[0]+o[1]*d[1]>0.92)) return; // ほぼ同じ向きの分岐は1本にまとめる
+      dirs.push(d); });
+    return dirs;
+  }
+  function xwalkSpots(nodeSet){
+    const out=[];
+    nodeSet.forEach(id=>{ const n=NODES[id]; if(!n) return;
+      armDirs(n).forEach(d=>{ const px=-d[1], pz=d[0], ry=Math.atan2(d[0],d[1]);
+        for(let i=-2;i<=2;i++) out.push([n.x+d[0]*6.4+px*i*1.15, n.z+d[1]*6.4+pz*i*1.15, ry]); }); });
+    return out;
+  }
+  function placeStripes(spots,geo){
+    if(!spots.length) return;
+    const inst=new THREE.InstancedMesh(geo,stripeMat,spots.length);
+    spots.forEach((s,i)=>{ E.set(0,s[2],0); Q.setFromEuler(E);
+      V.set(s[0],roadH(s[0],s[1])+0.115,s[1]); M.compose(V,Q,Sv); inst.setMatrixAt(i,M); });
+    worldGroup.add(inst);
+  }
+  placeStripes(xwalkSpots(LIGHT_NODES),stripeGeo);
   // v12: 無信号の市街交差点にも横断歩道（構造として揃える）
   const extraX=new Set();
   for(const id in NODES){ const n=NODES[id];
     if(LIGHT_NODES.has(id)||!n.edges||n.edges.length<3) continue;
     if(n.edges.some(e=>e.type==="city")) extraX.add(id); }
-  const xspots=[];
-  extraX.forEach(id=>{ const n=NODES[id];
-    [[0,-1],[0,1],[-1,0],[1,0]].forEach(d=>{ for(let i=-2;i<=2;i++){
-      xspots.push([n.x+d[0]*6.4+(d[1]?i*1.15:0), n.z+d[1]*6.4+(d[0]?i*1.15:0), d[0]?Math.PI/2:0]); } }); });
-  if(xspots.length){ const xi=new THREE.InstancedMesh(stripeGeo,stripeMat,xspots.length);
-    xspots.forEach((s,i)=>{ E.set(0,s[2],0); Q.setFromEuler(E); V.set(s[0],0.115,s[1]); M.compose(V,Q,Sv); xi.setMatrixAt(i,M); });
-    worldGroup.add(xi); }
-  // 停止線
+  placeStripes(xwalkSpots(extraX),stripeGeo);
+  // 停止線（各アームの進入側に1本）
   const stopSpots=[];
   LIGHT_NODES.forEach(id=>{ const n=NODES[id];
-    [[0,-1],[0,1],[-1,0],[1,0]].forEach(d=>{ stopSpots.push([n.x+d[0]*8.6-d[1]*2.2, n.z+d[1]*8.6-d[0]*2.2, d[0]?Math.PI/2:0]); }); });
-  const stopInst=new THREE.InstancedMesh(new THREE.BoxGeometry(3.6,0.03,0.55),
-    new THREE.MeshLambertMaterial({color:0xd9d9d0}),stopSpots.length);
-  stopSpots.forEach((s,i)=>{ E.set(0,s[2],0); Q.setFromEuler(E); V.set(s[0],0.115,s[1]); M.compose(V,Q,Sv); stopInst.setMatrixAt(i,M); });
-  worldGroup.add(stopInst);
+    armDirs(n).forEach(d=>{ const px=-d[1], pz=d[0];
+      stopSpots.push([n.x+d[0]*8.6+px*2.0, n.z+d[1]*8.6+pz*2.0, Math.atan2(-pz,px)]); }); });
+  if(stopSpots.length){ const stopInst=new THREE.InstancedMesh(new THREE.BoxGeometry(3.6,0.03,0.55),
+      new THREE.MeshLambertMaterial({color:0xd9d9d0}),stopSpots.length);
+    stopSpots.forEach((s,i)=>{ E.set(0,s[2],0); Q.setFromEuler(E);
+      V.set(s[0],roadH(s[0],s[1])+0.115,s[1]); M.compose(V,Q,Sv); stopInst.setMatrixAt(i,M); });
+    worldGroup.add(stopInst); }
   const poleMat=new THREE.MeshLambertMaterial({color:0x2c2f33});
   const headMat=new THREE.MeshLambertMaterial({color:0x14161a});
   const lampOff=new THREE.MeshBasicMaterial({color:0x23262a});
   LIGHT_NODES.forEach(id=>{ const n=NODES[id];
     [["ns",7.6,7.6],["ew",-7.6,7.6]].forEach(cfg=>{
-      const g=new THREE.Group(); g.position.set(n.x+cfg[1],0,n.z+cfg[2]);
+      const g=new THREE.Group(); g.position.set(n.x+cfg[1],groundH(n.x+cfg[1],n.z+cfg[2]),n.z+cfg[2]);
       const pole=new THREE.Mesh(new THREE.CylinderGeometry(.09,.11,5.4,6),poleMat); pole.position.y=2.7; g.add(pole);
       const head=new THREE.Mesh(new THREE.BoxGeometry(.42,1.15,.42),headMat); head.position.y=5.6; g.add(head);
       const lamps={};
@@ -2318,7 +2345,7 @@ function buildPortExtra(){
   // 停まっている港湾トラック
   [[300,690,0.2],[560,664,-0.15],[150,700,1.65],[390,724,1.57],[680,724,-1.57]].forEach(tp=>{
     const tm=makeCarMesh("truck",pick([0xe8e8e8,0x3f8fe0,0xe08a2e]));
-    tm.position.set(tp[0],0,tp[1]); tm.rotation.y=tp[2]; worldGroup.add(tm);
+    tm.position.set(tp[0],surfH(tp[0],tp[1])+0.1,tp[1]); tm.rotation.y=tp[2]; worldGroup.add(tm);
     colliders.push({x:tp[0],z:tp[1],hw:1.24,hd:3.72,rot:tp[2]}); // v11: トラック実寸（旧: 5.2m四方）
   });
 }
@@ -2376,7 +2403,7 @@ function buildCityDetails(){
   for(let k=0;k<5;k++) spots.push({x:572+k*14, z:DEALER.z-4, ang:Math.PI});
   spots.forEach(s=>{ const kind=pick(["kei","hatch","sedan","suv","van","kei","hatch"]);
     const cm=makeCarMesh(kind,pick(NPC_COLS),true);
-    cm.position.set(s.x,0,s.z); cm.rotation.y=s.ang; worldGroup.add(cm);
+    cm.position.set(s.x,surfH(s.x,s.z)+0.1,s.z); cm.rotation.y=s.ang; worldGroup.add(cm);
     carCollider(s.x,s.z,kind,s.ang); // v11: 車種の実寸＋向きで判定（旧: 一律5.0×2.3mの箱）
   });
   /* 自販機 */
@@ -2389,13 +2416,13 @@ function buildCityDetails(){
   const vi=new THREE.InstancedMesh(new THREE.BoxGeometry(1.05,1.95,0.72),
     new THREE.MeshLambertMaterial({color:0xffffff}),vendPts.length);
   const E=new THREE.Euler();
-  vendPts.forEach((s,i)=>{ E.set(0,s.ang,0); Q.setFromEuler(E); V.set(s.x,0.98,s.z); Sv.set(1,1,1);
+  vendPts.forEach((s,i)=>{ E.set(0,s.ang,0); Q.setFromEuler(E); V.set(s.x,groundH(s.x,s.z)+0.98,s.z); Sv.set(1,1,1);
     M.compose(V,Q,Sv); vi.setMatrixAt(i,M); vi.setColorAt(i,new THREE.Color(pick(vendCols))); });
   if(vi.instanceColor) vi.instanceColor.needsUpdate=true;
   vi.castShadow=true; worldGroup.add(vi);
   /* バス停 */
   [[306,44,0],[546,196,Math.PI],[196,180,Math.PI],[660,44,0],[1047,92,0],[-762,116,0.4],[420,548,Math.PI]].forEach(bs=>{
-    const g=new THREE.Group(); g.position.set(bs[0],0,bs[1]); g.rotation.y=bs[2];
+    const g=new THREE.Group(); g.position.set(bs[0],groundH(bs[0],bs[1]),bs[1]); g.rotation.y=bs[2];
     const pole=new THREE.Mesh(new THREE.CylinderGeometry(.06,.06,2.6,6),
       new THREE.MeshLambertMaterial({color:0x555a60})); pole.position.y=1.3; g.add(pole);
     const bd=new THREE.Mesh(new THREE.PlaneGeometry(1.5,0.9),
@@ -2415,7 +2442,7 @@ function buildCityDetails(){
         railSegs.push({x:p.x+p.dz*off, z:p.z-p.dx*off, ang:Math.atan2(p.dx,p.dz)}); }); } });
   const ri=new THREE.InstancedMesh(new THREE.BoxGeometry(0.09,0.34,8.3),
     new THREE.MeshStandardMaterial({color:0xc9ced4,metalness:.65,roughness:.4}),railSegs.length);
-  railSegs.forEach((s,i)=>{ E.set(0,s.ang,0); Q.setFromEuler(E); V.set(s.x,0.62,s.z); Sv.set(1,1,1);
+  railSegs.forEach((s,i)=>{ E.set(0,s.ang,0); Q.setFromEuler(E); V.set(s.x,roadH(s.x,s.z)+0.62,s.z); Sv.set(1,1,1);
     M.compose(V,Q,Sv); ri.setMatrixAt(i,M); });
   ri.castShadow=true; worldGroup.add(ri);
 }
@@ -2477,16 +2504,17 @@ function buildLifeDetails(){
       let bad=false;
       for(const c of colliders){ if(Math.abs(px2-c.x)<c.hw+0.7&&Math.abs(pz2-c.z)<c.hd+0.7){ bad=true; break; } }
       if(bad){ prev=null; continue; }
-      polePts.push([px2,pz2,Math.atan2(p.dx,p.dz)]);
-      if(prev){ const mx=(prev[0]+px2)/2, mz=(prev[1]+pz2)/2;
-        [7.95,7.6,7.25].forEach(hy=>{ wirePos.push(prev[0],hy,prev[1], mx,hy-0.7,mz, mx,hy-0.7,mz, px2,hy,pz2); }); }
-      prev=[px2,pz2];
+      const gy=groundH(px2,pz2), cur=[px2,pz2,Math.atan2(p.dx,p.dz),gy]; // v14: 柱の足元を地形に合わせる（旧: 高さ固定で坂道では浮く/沈む）
+      polePts.push(cur);
+      if(prev){ const mx=(prev[0]+px2)/2, mz=(prev[1]+pz2)/2, mgy=(prev[3]+gy)/2;
+        [7.95,7.6,7.25].forEach(hy=>{ wirePos.push(prev[0],prev[3]+hy,prev[1], mx,mgy+hy-0.7,mz, mx,mgy+hy-0.7,mz, px2,gy+hy,pz2); }); }
+      prev=cur;
     }
   });
   const pi=new THREE.InstancedMesh(new THREE.CylinderGeometry(.13,.17,8.4,6),poleM,polePts.length);
   const ci2=new THREE.InstancedMesh(new THREE.BoxGeometry(2.0,.14,.14),crossM,polePts.length);
-  polePts.forEach((t,i)=>{ V.set(t[0],4.2,t[1]); Sv.set(1,1,1); Q.identity(); M.compose(V,Q,Sv); pi.setMatrixAt(i,M);
-    E.set(0,t[2],0); Q.setFromEuler(E); V.set(t[0],7.75,t[1]); M.compose(V,Q,Sv); ci2.setMatrixAt(i,M); });
+  polePts.forEach((t,i)=>{ V.set(t[0],t[3]+4.2,t[1]); Sv.set(1,1,1); Q.identity(); M.compose(V,Q,Sv); pi.setMatrixAt(i,M);
+    E.set(0,t[2],0); Q.setFromEuler(E); V.set(t[0],t[3]+7.75,t[1]); M.compose(V,Q,Sv); ci2.setMatrixAt(i,M); });
   pi.castShadow=true; worldGroup.add(pi); worldGroup.add(ci2);
   const wg=new THREE.BufferGeometry();
   wg.setAttribute("position",new THREE.Float32BufferAttribute(wirePos,3));
@@ -2503,7 +2531,7 @@ function buildLifeDetails(){
     new THREE.MeshLambertMaterial({color:0xffffff}),litterPos.length);
   const lcols=[0xd8d8d8,0xc23b2e,0x1a6fc4,0xe8e4da,0x7fc97f,0xf7c948,0xb8d8e8];
   litterPos.forEach((s,i)=>{ E.set(rand(0,3),rand(0,TAU),rand(0,3)); Q.setFromEuler(E);
-    V.set(s[0],0.06,s[1]); Sv.set(1,rand(.7,1.3),1); M.compose(V,Q,Sv); li2.setMatrixAt(i,M);
+    V.set(s[0],groundH(s[0],s[1])+0.06,s[1]); Sv.set(1,rand(.7,1.3),1); M.compose(V,Q,Sv); li2.setMatrixAt(i,M);
     li2.setColorAt(i,new THREE.Color(pick(lcols))); });
   if(li2.instanceColor) li2.instanceColor.needsUpdate=true;
   worldGroup.add(li2);
@@ -2516,19 +2544,20 @@ function buildLifeDetails(){
   [[58,105],[58,205],[58,305],[-768,72],[1013,110],[1081,172],[352,540],[430,-120],[196,316],[660,316],[300,-150],[880,300],[1047,230],[-450,470]].forEach(gp=>{
     const nb=randi(3,6);
     for(let i=0;i<nb;i++){ const bag=new THREE.Mesh(new THREE.SphereGeometry(rand(.3,.45),7,6),pick(bagM));
-      bag.scale.y=.78; bag.position.set(gp[0]+rand(-.85,.85),.3,gp[1]+rand(-.7,.7));
+      const bx=gp[0]+rand(-.85,.85), bz=gp[1]+rand(-.7,.7);
+      bag.scale.y=.78; bag.position.set(bx,groundH(bx,bz)+.3,bz);
       bag.castShadow=true; worldGroup.add(bag); }
     box(2.1,.95,1.15,new THREE.MeshLambertMaterial({color:0x3a6ea8,transparent:true,opacity:.3}),
       gp[0],.48,gp[1],0,worldGroup,false);
     const sg=new THREE.Mesh(new THREE.PlaneGeometry(1.5,.5),
       new THREE.MeshBasicMaterial({map:signTexture("ゴミ集積所","#e8e8e8","#37424e"),side:THREE.DoubleSide}));
-    sg.position.set(gp[0],1.55,gp[1]-0.85); worldGroup.add(sg);
+    sg.position.set(gp[0],groundH(gp[0],gp[1]-0.85)+1.55,gp[1]-0.85); worldGroup.add(sg);
   });
   /* ---- 郵便ポスト ---- */
   const postM=new THREE.MeshLambertMaterial({color:0xc22e2e});
   const postTopM=new THREE.MeshLambertMaterial({color:0xa82424});
   [[585,-64],[50,64],[-770,30],[430,545],[1047,100],[306,44],[533,173],[173,44],[196,-150],[420,430],[1105,140],[-610,150],[130,875],[700,640]].forEach(pp=>{
-    const g=new THREE.Group(); g.position.set(pp[0],0,pp[1]);
+    const g=new THREE.Group(); g.position.set(pp[0],groundH(pp[0],pp[1]),pp[1]); // v14: 足元を地形に合わせる
     const bd=new THREE.Mesh(new THREE.BoxGeometry(.58,1.02,.46),postM); bd.position.y=.55; bd.castShadow=true; g.add(bd);
     const tp=new THREE.Mesh(new THREE.CylinderGeometry(.3,.3,.14,10,1,false,0,Math.PI),postTopM);
     tp.rotation.z=Math.PI/2; tp.rotation.y=Math.PI/2; tp.position.y=1.1; g.add(tp);
@@ -2566,12 +2595,12 @@ function buildLifeDetails(){
    [600,-40,0.3],[600,110,-0.4],[352,700,1.4],[16,-600,0.2],[255,880,-0.3],[990,60,1.5],[1105,210,-1.2]].forEach(bp=>{
     const bk=bicycle(pick(bikeCols),bp[3]);
     bk.position.x=bp[0]; bk.position.z=bp[1]; bk.rotation.y=bp[2];
-    if(bp[3]) bk.position.y=0.12;
+    bk.position.y=groundH(bp[0],bp[1])+(bp[3]?0.12:0); // v14: 接地
     worldGroup.add(bk);
   });
   /* ---- 工事現場（村への道の脇） ---- */
   const yelM=new THREE.MeshLambertMaterial({color:0xe8a812});
-  const exc=new THREE.Group(); exc.position.set(-148,0,46); exc.rotation.y=0.85;
+  const exc=new THREE.Group(); exc.position.set(-148,groundH(-148,46),46); exc.rotation.y=0.85;
   const trk=new THREE.Mesh(new THREE.BoxGeometry(2.3,.6,3.4),new THREE.MeshLambertMaterial({color:0x2c2f33}));
   trk.position.y=.3; exc.add(trk);
   const bd2=new THREE.Mesh(new THREE.BoxGeometry(2.1,1.3,2.6),yelM); bd2.position.y=1.25; bd2.castShadow=true; exc.add(bd2);
@@ -2586,14 +2615,15 @@ function buildLifeDetails(){
   const dirtM=new THREE.MeshLambertMaterial({color:0x8a6a48});
   [[-160,56,2.6,1.7],[-138,38,1.9,1.2]].forEach(dp=>{
     const dm=new THREE.Mesh(new THREE.ConeGeometry(dp[2],dp[3],9),dirtM);
-    dm.position.set(dp[0],dp[3]/2,dp[1]); dm.castShadow=true; worldGroup.add(dm); });
+    dm.position.set(dp[0],groundH(dp[0],dp[1])+dp[3]/2,dp[1]); dm.castShadow=true; worldGroup.add(dm); });
   const coneI=new THREE.InstancedMesh(new THREE.ConeGeometry(.17,.52,8),
     new THREE.MeshLambertMaterial({color:0xe86a1e}),13);
-  for(let i=0;i<13;i++){ V.set(-118-i*6.4,0.26,42-i*2.1); Sv.set(1,1,1); Q.identity();
+  for(let i=0;i<13;i++){ const cx=-118-i*6.4, cz=42-i*2.1;
+    V.set(cx,groundH(cx,cz)+0.26,cz); Sv.set(1,1,1); Q.identity();
     M.compose(V,Q,Sv); coneI.setMatrixAt(i,M); }
   coneI.castShadow=true; worldGroup.add(coneI);
   [[-124,36,0.5],[-168,60,0.9]].forEach(bs=>{
-    const g=new THREE.Group(); g.position.set(bs[0],0,bs[1]); g.rotation.y=bs[2];
+    const g=new THREE.Group(); g.position.set(bs[0],groundH(bs[0],bs[1]),bs[1]); g.rotation.y=bs[2];
     const bd3=new THREE.Mesh(new THREE.PlaneGeometry(2.4,1.0),
       new THREE.MeshBasicMaterial({map:signTexture("工事中 徐行","#e08a2e","#ffffff"),side:THREE.DoubleSide}));
     bd3.position.y=1.15; g.add(bd3);
@@ -2608,7 +2638,7 @@ function buildLifeDetails(){
    [905,120,"不動産 ハウジング","#c23b2e",Math.PI/2],[905,420,"ネットカフェ 24h","#37424e",Math.PI/2],
    [250,598,"温泉 島の湯","#b03a5e",Math.PI],[-150,598,"農協直売所","#2e7d4f",Math.PI],
    [-880,300,"海鮮市場","#1a6fc4",Math.PI/2],[560,845,"南岬ドライブイン","#e08a2e",0.6]].forEach(bb=>{
-    const g=new THREE.Group(); g.position.set(bb[0],0,bb[1]); g.rotation.y=bb[4];
+    const g=new THREE.Group(); g.position.set(bb[0],groundH(bb[0],bb[1]),bb[1]); g.rotation.y=bb[4];
     [-4.6,4.6].forEach(off=>{ const p=new THREE.Mesh(new THREE.CylinderGeometry(.17,.2,7.6,6),poleM2);
       p.position.set(off,3.8,0); p.castShadow=true; g.add(p); });
     const bd4=new THREE.Mesh(new THREE.PlaneGeometry(13,3.1),
@@ -2619,7 +2649,7 @@ function buildLifeDetails(){
     worldGroup.add(g);
   });
   /* ---- 公衆電話ボックス（駅前） ---- */
-  const ph=new THREE.Group(); ph.position.set(598,0,-57);
+  const ph=new THREE.Group(); ph.position.set(598,groundH(598,-57),-57);
   const phM=new THREE.MeshPhongMaterial({color:0x9fd8c8,shininess:120,specular:0xdff4ff,transparent:true,opacity:.5});
   const phB=new THREE.Mesh(new THREE.BoxGeometry(1.05,2.35,1.05),phM); phB.position.y=1.18; ph.add(phB);
   const phT=new THREE.Mesh(new THREE.BoxGeometry(1.2,.14,1.2),new THREE.MeshLambertMaterial({color:0x2e7d4f}));
@@ -2635,7 +2665,7 @@ function buildLifeDetails(){
   const wi=new THREE.InstancedMesh(new THREE.ConeGeometry(.13,.42,5),
     new THREE.MeshLambertMaterial({color:0x5d7d35}),weedPos.length);
   weedPos.forEach((s,i)=>{ E.set(rand(-.25,.25),rand(0,TAU),rand(-.25,.25)); Q.setFromEuler(E);
-    V.set(s[0],0.18,s[1]); const sc=rand(.7,1.6); Sv.set(sc,sc,sc); M.compose(V,Q,Sv); wi.setMatrixAt(i,M); });
+    V.set(s[0],groundH(s[0],s[1])+0.18,s[1]); const sc=rand(.7,1.6); Sv.set(sc,sc,sc); M.compose(V,Q,Sv); wi.setMatrixAt(i,M); });
   worldGroup.add(wi);
   /* ---- 落書き（駅・港の倉庫・高架下っぽい壁） ---- */
   function graffitiTexture(){
@@ -2660,19 +2690,20 @@ function buildLifeDetails(){
     const nT=randi(3,6);
     for(let i=0;i<nT;i++){ const tm=new THREE.Mesh(new THREE.TorusGeometry(.42,.16,7,13),tireM);
       tm.rotation.x=Math.PI/2;
-      tm.position.set(tp[0]+rand(-.7,.7),.17+Math.floor(i/3)*.34,tp[1]+rand(-.7,.7));
+      const tx=tp[0]+rand(-.7,.7), tz=tp[1]+rand(-.7,.7);
+      tm.position.set(tx,groundH(tx,tz)+.17+Math.floor(i/3)*.34,tz);
       tm.castShadow=true; worldGroup.add(tm); }
   });
   /* ---- 廃車（錆びた放置車両） ---- */
   [[196,724,0.4],[-716,152,-0.7]].forEach(wp=>{
     const wm=makeCarMesh("sedan",0x74503c);
-    wm.position.set(wp[0],-0.07,wp[1]); wm.rotation.y=wp[2]; wm.rotation.z=0.03;
+    wm.position.set(wp[0],surfH(wp[0],wp[1])+0.03,wp[1]); wm.rotation.y=wp[2]; wm.rotation.z=0.03; // v14: 地面に合わせて少し沈んだ放置感
     worldGroup.add(wm);
     carCollider(wp[0],wp[1],"sedan",wp[2]); // v11: 向きに合わせた実寸判定
   });
   /* ---- 色あせた古い看板 ---- */
   [[486,-120,"食堂 さくら","#a8988a",0.3],[60,430,"民宿 うみかぜ","#8a9aa8",-0.4]].forEach(fb=>{
-    const g=new THREE.Group(); g.position.set(fb[0],0,fb[1]); g.rotation.y=fb[4];
+    const g=new THREE.Group(); g.position.set(fb[0],groundH(fb[0],fb[1]),fb[1]); g.rotation.y=fb[4];
     const p1=new THREE.Mesh(new THREE.CylinderGeometry(.07,.07,3.2,5),poleM2);
     p1.position.set(-1.6,1.6,0); g.add(p1);
     const p2=p1.clone(); p2.position.x=1.6; g.add(p2);
@@ -2774,7 +2805,7 @@ function buildFillAreas(){
   for(let hx=336;hx<=404;hx+=26){ if(Math.random()<.25) continue;
     if(Math.abs(hx-382)<17||Math.abs(hx-300)<27) continue; addHouse(hx,-186,0); }
   for(let k=0;k<6;k++){ const pkKind2=pick(["kei","hatch","sedan","suv","van"]); const cm=makeCarMesh(pkKind2,pick(NPC_COLS));
-    cm.position.set(258+k*15,0,-168); cm.rotation.y=Math.PI; worldGroup.add(cm);
+    cm.position.set(258+k*15,surfH(258+k*15,-168)+0.1,-168); cm.rotation.y=Math.PI; worldGroup.add(cm);
     carCollider(258+k*15,-168,pkKind2,Math.PI); }
   /* 島小学校（市街地と港の間の空き地に） */
   const scTex=facadeTexture("#ddd5c2","#3a4a55",.3,3,12);
@@ -3351,7 +3382,7 @@ function ribbonOffset(pts,width,yOff,mat,off,hFn){
     const cx=P[i].x+nx*off, cz=P[i].z+nz*off;
     pos.push(cx+nx*hw, hFn(cx+nx*hw,cz+nz*hw)+yOff, cz+nz*hw, cx-nx*hw, hFn(cx-nx*hw,cz-nz*hw)+yOff, cz-nz*hw);
     uv.push(0,dist/7, 1,dist/7);
-    if(i>0){ const a=(i-1)*2; idx.push(a,a+1,a+2, a+1,a+3,a+2); }
+    if(i>0){ const a=(i-1)*2; idx.push(a,a+2,a+1, a+1,a+2,a+3); } // v14: ribbon()と同じ巻き方向の修正（法線を上向きに）
   }
   const g=new THREE.BufferGeometry();
   g.setAttribute("position",new THREE.Float32BufferAttribute(pos,3));
@@ -3475,7 +3506,7 @@ function buildSlum(){
   const woodM=new THREE.MeshLambertMaterial({color:0x6e5136});
   function hovel(x,z,ry,w,d,h,tex){
     const m=new THREE.MeshLambertMaterial({map:tex.map});
-    const g=new THREE.Group(); g.position.set(x,0,z); g.rotation.y=ry; worldGroup.add(g);
+    const g=new THREE.Group(); g.position.set(x,groundH(x,z),z); g.rotation.y=ry; worldGroup.add(g);
     const body=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);
     body.position.y=h/2; body.castShadow=true; body.receiveShadow=true; g.add(body);
     const roof=new THREE.Mesh(prismGeo(w+0.7,rand(1,1.7),d+0.7),
@@ -3552,7 +3583,7 @@ function buildSlum(){
     new THREE.MeshLambertMaterial({color:0x5a6e35}),90);
   for(let i=0;i<90;i++){ const x=rand(-60,56), z=rand(438,598);
     E.set(rand(-.25,.25),rand(0,TAU),rand(-.25,.25)); Q.setFromEuler(E);
-    V.set(x,0.5,z); const s=rand(.7,1.7); Sv.set(s,s,s); M.compose(V,Q,Sv); weedI.setMatrixAt(i,M); }
+    V.set(x,groundH(x,z)+0.5,z); const s=rand(.7,1.7); Sv.set(s,s,s); M.compose(V,Q,Sv); weedI.setMatrixAt(i,M); }
   worldGroup.add(weedI);
   for(let i=0;i<12;i++){ const fx=rand(-56,50), fz=pick([446,596])+rand(-2,2);
     box(rand(1.6,2.6),rand(.7,1.1),.07,woodM,fx,0.5,fz,rand(-.2,.2),worldGroup,false).rotation.z=rand(-.14,.14); }
